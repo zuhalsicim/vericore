@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lean-proofs:
+    name: Lean 4.36.0 Constructive Proofs & Axiom Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lean
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install elan and pinned Lean toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '\r\n' < lean-toolchain)"
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain "${TOOLCHAIN}"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build Lean 4 proof libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version
+          lake --version
+          lake build
+
+      - name: Enforce constructive axiom trace gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          AXIOMS_OUT="$(lake env lean Vericore/AxiomCheck.lean 2>&1)"
+          AXIOMS_RC=$?
+          set -e
+          printf '%s\n' "${AXIOMS_OUT}"
+          if [ "${AXIOMS_RC}" -ne 0 ]; then
+            echo "lake env lean Vericore/AxiomCheck.lean exited with status ${AXIOMS_RC}."
+            exit 1
+          fi
+          if printf '%s\n' "${AXIOMS_OUT}" | grep -Eq 'sorryAx|Classical\.choice|Lean\.ofReduceBool|Lean\.trustCompiler'; then
+            echo "Forbidden axiom detected in Vericore/AxiomCheck.lean trace."
+            exit 1
+          fi
+          if printf '%s\n' "${AXIOMS_OUT}" | grep -Eq '(^|: )error:'; then
+            echo "Lean reported an error while checking Vericore/AxiomCheck.lean."
+            exit 1
+          fi
+          CHECKED_COUNT="$(printf '%s\n' "${AXIOMS_OUT}" | grep -Ec "depends on axioms:|does not depend on any axioms" || true)"
+          echo "Verified ${CHECKED_COUNT} exported theorems with 0 sorryAx and 0 Classical.choice."
+          test "${CHECKED_COUNT}" -ge 400
+
+  rust-workspace:
+    name: Rust Zero-Dependency Workspace & SARIF 2.1.0 Certificate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy across workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace unit and differential tests
+        run: cargo test --workspace
+
+      - name: Emit and validate SARIF 2.1.0 verification certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo run -p vericore-cli -- certify --lean-dir lean --format sarif --output /tmp/vericore.sarif
+          python3 - <<'PY'
+          import json
+          with open("/tmp/vericore.sarif", "r", encoding="utf-8") as fh:
+              sarif = json.load(fh)
+          assert sarif.get("version") == "2.1.0", f"expected SARIF 2.1.0, got {sarif.get('version')}"
+          inv = sarif["runs"][0]["invocations"][0]
+          assert inv["executionSuccessful"] is True, "certificate invocation failed"
+          props = inv["properties"]
+          assert props["rustUnsafeTokenCount"] == 0, "unexpected unsafe token count"
+          assert props["leanSorryTokenCount"] == 0, "unexpected sorry token count"
+          assert props["domainsVerified"] == 8, "expected all 8 domains verified"
+          print("Validated SARIF 2.1.0 certificate:", props["certificateMerkleSha256"])
+          PY
+
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v4

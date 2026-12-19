@@ -1,0 +1,33 @@
+name = "Vericore"
+version = "0.1.0"
+defaultTargets = ["Vericore"]
+
+[[lean_lib]]
+name = "LibcruxVerify"
+
+[[lean_lib]]
+name = "GpuSuballocVerify"
+
+[[lean_lib]]
+name = "L4VirtioVerify"
+
+[[lean_lib]]
+name = "ProbConsistencyGuard"
+
+[[lean_lib]]
+name = "ClawVMVerify"
+
+[[lean_lib]]
+name = "StenoAudit"
+
+[[lean_lib]]
+name = "SqlRewriteGuard"
+
+[[lean_lib]]
+name = "Finitum"
+
+[[lean_lib]]
+name = "CircuitVerify"
+
+[[lean_lib]]
+name = "Vericore"

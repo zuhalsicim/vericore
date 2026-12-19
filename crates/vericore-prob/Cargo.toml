@@ -1,0 +1,14 @@
+[package]
+name = "vericore-prob"
+description = "Exact 128-bit GCD-normalized rational arithmetic, Frechet-Boole probability intervals, and modular consistency checking."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

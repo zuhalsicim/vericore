@@ -1,0 +1,14 @@
+[package]
+name = "vericore-storage"
+description = "ClawVM 3-phase transactional writeback state machine, Phase-2 frontier selector, and Steno saga event-log replay."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

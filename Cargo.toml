@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/vericore-crypto",
+  "crates/vericore-gpu-alloc",
+  "crates/vericore-virtio",
+  "crates/vericore-prob",
+  "crates/vericore-storage",
+  "crates/vericore-sql",
+  "crates/vericore-automata",
+  "crates/vericore-circuit",
+  "crates/vericore-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Zuhal Karadavut <sicimzuhal@gmail.com>"]
+repository = "https://github.com/zuhalsicim/vericore"
+homepage = "https://zuhalsicimkaradavut.com"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

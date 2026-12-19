@@ -1,0 +1,14 @@
+[package]
+name = "vericore-gpu-alloc"
+description = "Vulkan sorted free-list GPU memory sub-allocator with bufferImageGranularity isolation and exact coalescing."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

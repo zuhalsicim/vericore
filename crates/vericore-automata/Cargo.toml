@@ -1,0 +1,14 @@
+[package]
+name = "vericore-automata"
+description = "64-bit word-packed bit-parallel elementary and reversible cellular automata, Landauer erasure bounds, and FIPS 180-4 SHA-256."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

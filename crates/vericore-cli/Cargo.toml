@@ -1,0 +1,30 @@
+[package]
+name = "vericore-cli"
+description = "Command-line differential self-tester and deterministic JSON/Markdown/SARIF 2.1.0 proof-carrying certificate generator for vericore."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "vericore_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vericore"
+path = "src/main.rs"
+
+[dependencies]
+vericore-automata = { path = "../vericore-automata" }
+vericore-circuit = { path = "../vericore-circuit" }
+vericore-crypto = { path = "../vericore-crypto" }
+vericore-gpu-alloc = { path = "../vericore-gpu-alloc" }
+vericore-prob = { path = "../vericore-prob" }
+vericore-sql = { path = "../vericore-sql" }
+vericore-storage = { path = "../vericore-storage" }
+vericore-virtio = { path = "../vericore-virtio" }
+
+[lints]
+workspace = true
