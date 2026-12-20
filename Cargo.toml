@@ -11,15 +11,16 @@ members = [
   "crates/vericore-automata",
   "crates/vericore-circuit",
   "crates/vericore-cli",
+  "crates/vericore-wasm",
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "1.0.0"
 edition = "2021"
 license = "MIT"
 authors = ["Zuhal Karadavut <sicimzuhal@gmail.com>"]
 repository = "https://github.com/zuhalsicim/vericore"
-homepage = "https://zuhalsicimkaradavut.com"
+homepage = "https://zuhalsicimkaradavut.com/vericore/"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

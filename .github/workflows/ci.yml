@@ -106,12 +106,85 @@ jobs:
           inv = sarif["runs"][0]["invocations"][0]
           assert inv["executionSuccessful"] is True, "certificate invocation failed"
           props = inv["properties"]
-          assert props["rustCrateCount"] == 10, f"expected 10 workspace crates, got {props['rustCrateCount']}"
+          assert props["rustCrateCount"] == 11, f"expected 11 workspace crates, got {props['rustCrateCount']}"
           assert props["rustUnsafeTokenCount"] == 0, "unexpected unsafe token count"
           assert props["leanSorryTokenCount"] == 0, "unexpected sorry token count"
           assert props["domainsVerified"] == 8, "expected all 8 domains verified"
           print("Validated SARIF 2.1.0 certificate:", props["certificateMerkleSha256"])
           PY
+
+  web-playground:
+    name: WebAssembly Browser Studio Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build static WebAssembly playground and theorem index
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          python3 scripts/build_web.py
+          test -f web/dist/vericore_wasm.wasm
+          test -f web/dist/vericore-certificate.sarif
+          test -f web/dist/theorems.json
+          test -f web/dist/index.html
+
+      - name: Smoke-test compiled WASM kernel in Node.js
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'JS'
+          const fs = require("fs");
+          (async () => {
+            const bytes = fs.readFileSync("web/dist/vericore_wasm.wasm");
+            const { instance } = await WebAssembly.instantiate(bytes, {});
+            const exp = instance.exports;
+            const enc = new TextEncoder();
+            const dec = new TextDecoder();
+            exp.vericore_wasm_reset_input();
+            for (const b of enc.encode("self_test")) exp.vericore_wasm_push_input_byte(b);
+            const len = exp.vericore_wasm_invoke() >>> 0;
+            const out = new Uint8Array(len);
+            for (let i = 0; i < len; i++) out[i] = exp.vericore_wasm_read_output_byte(i);
+            const parsed = JSON.parse(dec.decode(out));
+            if (!parsed.ok || !parsed.allPassed || parsed.totalChecks !== 361869) {
+              throw new Error("Unexpected WASM self_test payload: " + JSON.stringify(parsed));
+            }
+            console.log("Verified 361,869 checks in WASM kernel.");
+          })();
+          JS
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy-pages:
+    name: Deploy WebAssembly Studio to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lean-proofs, rust-workspace, web-playground]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
 
   dependency-review:
     name: Dependency Review

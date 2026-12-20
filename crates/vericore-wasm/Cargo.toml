@@ -1,0 +1,18 @@
+[package]
+name = "vericore-wasm"
+description = "Memory-safe zero-dependency WebAssembly FFI kernel exposing all eight Lean 4.36.0 verified VeriCore engines."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vericore = { path = "../vericore" }
+
+[lints]
+workspace = true

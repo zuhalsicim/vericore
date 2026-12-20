@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-artifacts:
+    name: Build Release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            archive_ext: tar.gz
+            include_wasm: true
+          - os: macos-latest
+            archive_ext: tar.gz
+            include_wasm: false
+          - os: windows-latest
+            archive_ext: zip
+            include_wasm: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build CLI release binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r\n')"
+          cargo build --release --locked -p vericore-cli
+          STAGE_DIR="release-stage/vericore-${TAG}-${HOST_TRIPLE}"
+          mkdir -p "${STAGE_DIR}" dist-release
+          cp target/release/vericore "${STAGE_DIR}/"
+          cp LICENSE README.md "${STAGE_DIR}/"
+          tar -C release-stage -czf "dist-release/vericore-${TAG}-${HOST_TRIPLE}.tar.gz" "vericore-${TAG}-${HOST_TRIPLE}"
+
+      - name: Build WebAssembly kernel and SARIF 2.1.0 certificate
+        if: matrix.include_wasm
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_web.py
+          cp web/dist/vericore_wasm.wasm dist-release/vericore_wasm.wasm
+          cp web/dist/vericore-certificate.sarif dist-release/vericore-certificate.sarif
+
+      - name: Build CLI release binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Tag = $env:GITHUB_REF_NAME
+          $HostTriple = ((rustc -vV | Select-String '^host:\s*(.+)$').Matches[0].Groups[1].Value).Trim()
+          cargo build --release --locked -p vericore-cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $StageDir = "release-stage/vericore-$Tag-$HostTriple"
+          New-Item -ItemType Directory -Force -Path $StageDir, "dist-release" | Out-Null
+          Copy-Item "target/release/vericore.exe", "LICENSE", "README.md" -Destination $StageDir
+          Compress-Archive -Path $StageDir -DestinationPath "dist-release/vericore-$Tag-$HostTriple.zip" -Force
+
+      - name: Upload matrix release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.os }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release bundles
+        uses: actions/download-artifact@v8
+        with:
+          path: collected
+          merge-multiple: true
+
+      - name: Compute SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd collected
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release and attach assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" collected/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${TAG_NAME}" collected/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "VeriCore ${TAG_NAME}" \
+              --generate-notes
+          fi

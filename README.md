@@ -1,13 +1,22 @@
 # VeriCore
 
 [![CI](https://github.com/zuhalsicim/vericore/actions/workflows/ci.yml/badge.svg)](https://github.com/zuhalsicim/vericore/actions/workflows/ci.yml)
+[![Live WASM Studio](https://img.shields.io/badge/Live_WASM_Studio-zuhalsicimkaradavut.com%2Fvericore-10b981.svg)](https://zuhalsicimkaradavut.com/vericore/)
 [![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0_(436_theorems%2C_0_sorry)-blue.svg)](lean/)
 [![Rust](https://img.shields.io/badge/Rust-forbid(unsafe__code)%2C_0_deps-orange.svg)](crates/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](LICENSE)
 
-`vericore` (`v0.2.0`) is a proof-carrying systems and scientific computing verification suite. It pairs 436 exported constructive Lean 4.36.0 theorems across 479 total declarations (`lean/`, with zero `sorryAx` and zero `Classical.choice`) with a 10-crate safe Rust workspace (`crates/`). Every Rust crate builds exclusively on the Rust standard library (`std` and `core`) with zero external `crates.io` dependencies and workspace-level `unsafe_code = "forbid"` enforcement.
+**Try Live in Browser:** https://zuhalsicimkaradavut.com/vericore/
 
-You do not need to read Lean 4 to use `vericore`. You can depend on the single `vericore` Rust crate directly, or run the `vericore` CLI to compare naive unverified code against the verified guards and read plain-English explanations of every theorem and failure mode.
+`vericore` (`v1.0.0`) is a proof-carrying systems and scientific computing verification suite. It pairs 436 exported constructive Lean 4.36.0 theorems across 479 total declarations (`lean/`, with zero `sorryAx` and zero `Classical.choice`) with an 11-crate safe Rust workspace (`crates/`, including a zero-dependency `wasm32-unknown-unknown` browser kernel). Every Rust crate builds exclusively on the Rust standard library (`std` and `core`) with zero external `crates.io` dependencies and workspace-level `unsafe_code = "forbid"` enforcement.
+
+You do not need to install Rust or read Lean 4 to try `vericore`. Open the live WebAssembly studio in your browser, download a prebuilt CLI binary from [GitHub Releases](https://github.com/zuhalsicim/vericore/releases), or depend on the single `vericore` Rust crate directly.
+
+## Zero-Install Live Browser Studio and Prebuilt Releases
+
+- **Interactive WebAssembly Studio**: Visit https://zuhalsicimkaradavut.com/vericore/ to run all 361,869 differential invariant checks locally in your browser, test custom inputs across all eight domains side by side against naive implementations, download the SARIF 2.1.0 verification certificate, and search all 436 exported Lean 4.36.0 theorems.
+- **Prebuilt CLI Releases (Linux, Windows, macOS)**: Download standalone archives (`vericore`, `vericore_wasm.wasm`, `vericore-certificate.sarif`, and `SHA256SUMS.txt`) from https://github.com/zuhalsicim/vericore/releases.
+- **One-Click Dev Container / GitHub Codespaces**: `.devcontainer/devcontainer.json` preconfigures Rust, `wasm32-unknown-unknown`, `elan` with Lean `4.36.0`, and the static web studio build.
 
 ## 30-Second Tour (`vericore demo` and `vericore explain`)
 
@@ -25,7 +34,7 @@ cargo run -p vericore-cli -- demo sql
 cargo run -p vericore-cli -- explain sql
 cargo run -p vericore-cli -- explain gpu-alloc
 
-# Run all 361,869 release-mode differential invariant checks (~3.1 ms)
+# Run all 361,869 release-mode differential invariant checks (~3.1 ms native, ~16.5 ms WASM)
 cargo build --release -p vericore-cli
 ./target/release/vericore self-test
 ```
@@ -36,7 +45,7 @@ Add the umbrella crate `vericore` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v0.2.0" }
+vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.0" }
 ```
 
 Use any of the eight verified engines from one clean namespace:
@@ -85,7 +94,7 @@ flowchart TD
         L8 --> LAX
     end
 
-    subgraph Rust["Zero-Dependency Safe Rust Workspace (10 crates)"]
+    subgraph Rust["Zero-Dependency Safe Rust Workspace (11 crates)"]
         R1["vericore-crypto"]
         R2["vericore-gpu-alloc"]
         R3["vericore-virtio"]
@@ -95,6 +104,7 @@ flowchart TD
         R7["vericore-automata (SWAR + FIPS 180-4 SHA-256)"]
         R8["vericore-circuit"]
         UMB["vericore (single-dependency umbrella crate)"]
+        WASM["vericore-wasm (safe byte-buffer WebAssembly kernel)"]
         CLI["vericore-cli (demo, explain, list-domains, self-test, certify)"]
         R1 --> UMB
         R2 --> UMB
@@ -104,6 +114,7 @@ flowchart TD
         R6 --> UMB
         R7 --> UMB
         R8 --> UMB
+        UMB --> WASM
         R1 --> CLI
         R2 --> CLI
         R3 --> CLI
@@ -116,6 +127,8 @@ flowchart TD
 
     LAX -. "SHA-256 Merkle scan + theorem count" .-> CLI
     CLI --> CERT["Proof-Carrying Certificate (JSON, Markdown, SARIF 2.1.0)"]
+    WASM --> STUDIO["Live Browser Studio (web/ -> GitHub Pages)"]
+    CERT --> STUDIO
 ```
 
 ## All Eight Verified Domains in Plain English
@@ -160,7 +173,7 @@ flowchart TD
 
 ## Performance and Constructive Safety Policy
 
-With `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`), the entire 361,869-check runtime differential self-test suite across all eight domains completes in roughly `3.1 ms` (`< 4 ms`) on a single thread:
+With `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`), the entire 361,869-check runtime differential self-test suite across all eight domains completes in roughly `3.1 ms` natively (`~16.5 ms` inside WebAssembly) on a single thread:
 
 | Domain | Differential Checks | Typical Release Time | What Runs Live |
 | :--- | ---: | ---: | :--- |
@@ -177,10 +190,10 @@ With `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`),
 Both the Lean proof kernel and the Rust workspace enforce mechanical gates in continuous integration:
 
 - **Constructive Lean 4 kernel (`0 sorryAx`, `0 Classical.choice`)**: Every exported theorem is audited by `lake env lean Vericore/AxiomCheck.lean`. Continuous integration rejects any proof trace containing `sorryAx`, `Classical.choice`, `Lean.ofReduceBool`, or `Lean.trustCompiler`.
-- **Memory-safe zero-dependency Rust (`unsafe_code = "forbid"`)**: All ten workspace crates inherit `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml` and compile without external `crates.io` packages, keeping `Cargo.lock` free of third-party dependencies.
+- **Memory-safe zero-dependency Rust (`unsafe_code = "forbid"`)**: All eleven workspace crates inherit `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml` and compile without external `crates.io` packages, keeping `Cargo.lock` free of third-party dependencies.
 - **Lexical and cryptographic attestation**: `vericore certify` lexically scans every `.lean` and `.rs` source file, verifies zero `sorry` placeholders and zero `unsafe` keyword tokens, runs all eight differential domain self-tests, and hashes every file into a deterministic SHA-256 Merkle certificate using `vericore_automata::sha256`.
 
-## Build, Verify, and Certify
+## Build, Verify, Certify, and Serve the Web Studio
 
 ### 1. Build and Audit the Lean 4.36.0 Proofs
 
@@ -198,7 +211,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-### 3. CLI Reference (`vericore`)
+### 3. Build and Preview the Static WebAssembly Browser Studio
+
+```bash
+rustup target add wasm32-unknown-unknown
+python3 scripts/build_web.py
+python3 -m http.server 8080 --directory web/dist
+```
+
+### 4. CLI Reference (`vericore`)
 
 ```bash
 # Live side-by-side Naive-vs-VeriCore demonstrations (table or JSON)

@@ -2074,7 +2074,7 @@ mod tests {
             cert1.certificate_merkle_sha256, cert2.certificate_merkle_sha256,
             "certificate Merkle digest must be 100% deterministic"
         );
-        assert_eq!(cert1.rust.crates.len(), 10);
+        assert_eq!(cert1.rust.crates.len(), 11);
         assert_eq!(cert1.rust.total_forbidden_tokens, 0);
         assert_eq!(cert1.lean.total_sorry_tokens, 0);
         if cert1.lean.lean_dir_present {
@@ -2156,7 +2156,7 @@ mod tests {
         let cmd = parse_args(&[]).expect("zero args returns help");
         assert_eq!(cmd, Command::Help);
         let help = execute_command(cmd).expect("help succeeds");
-        assert!(help.contains("vericore 0.2.0"));
+        assert!(help.contains("vericore 1.0.0"));
         assert!(help.contains("QUICKSTART:"));
         assert!(help.contains("SUBCOMMANDS:"));
         assert!(help.contains("vericore demo"));

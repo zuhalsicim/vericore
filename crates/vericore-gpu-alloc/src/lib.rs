@@ -575,7 +575,7 @@ pub fn run_stress_campaign(
             assert!(res.is_err(), "adversarial request must fail safely");
             overflow_attacks_rejected += 1;
         } else if roll < 8 && !retired_handles.is_empty() {
-            let idx = (rng.next_u64() as usize) % retired_handles.len();
+            let idx = (rng.next_u64() % (retired_handles.len() as u64)) as usize;
             let stale = retired_handles[idx];
             assert_eq!(sub.free(stale), Err(AllocError::DoubleFree));
             double_frees_rejected += 1;
@@ -618,7 +618,7 @@ pub fn run_stress_campaign(
                 Err(other) => panic!("unexpected allocation error: {other:?}"),
             }
         } else {
-            let idx = (rng.next_u64() as usize) % live_handles.len();
+            let idx = (rng.next_u64() % (live_handles.len() as u64)) as usize;
             let handle = live_handles.swap_remove(idx);
             sub.free(handle).expect("live handle must free cleanly");
             retired_handles.push(handle);

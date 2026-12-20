@@ -347,7 +347,7 @@ impl SplitMix64 {
         if upper == 0 {
             return 0;
         }
-        (self.next_u64() as usize) % upper
+        (self.next_u64() % (upper as u64)) as usize
     }
 }
 

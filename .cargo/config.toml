@@ -1,0 +1,2 @@
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "symbol-mangling-version=v0", "-C", "strip=symbols", "-C", "link-arg=--export-all"]
