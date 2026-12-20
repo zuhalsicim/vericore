@@ -2156,7 +2156,7 @@ mod tests {
         let cmd = parse_args(&[]).expect("zero args returns help");
         assert_eq!(cmd, Command::Help);
         let help = execute_command(cmd).expect("help succeeds");
-        assert!(help.contains("vericore 1.0.1"));
+        assert!(help.contains("vericore 1.0.2"));
         assert!(help.contains("QUICKSTART:"));
         assert!(help.contains("SUBCOMMANDS:"));
         assert!(help.contains("vericore demo"));

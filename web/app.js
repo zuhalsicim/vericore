@@ -1209,8 +1209,37 @@
     });
   }
 
+  function initOfflinePwa() {
+    const installBtn = document.getElementById("install-pwa");
+    let deferredPrompt = null;
+    if (installBtn) {
+      window.addEventListener("beforeinstallprompt", (ev) => {
+        ev.preventDefault();
+        deferredPrompt = ev;
+        installBtn.hidden = false;
+      });
+      window.addEventListener("appinstalled", () => {
+        deferredPrompt = null;
+        installBtn.hidden = true;
+      });
+      installBtn.addEventListener("click", () => {
+        if (!deferredPrompt) {
+          return;
+        }
+        const promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        installBtn.hidden = true;
+        promptEvent.prompt();
+      });
+    }
+    if ("serviceWorker" in navigator && window.self === window.top) {
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+    }
+  }
+
   function boot() {
     initTheme();
+    initOfflinePwa();
     renderDomainTabs();
     mountDomainSpec(DOMAIN_SPECS[0], DOMAIN_SPECS[0].failingPreset);
     bindEvents();

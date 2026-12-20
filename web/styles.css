@@ -163,6 +163,18 @@ footer code {
   color: var(--teal);
 }
 
+.top-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-btn[hidden],
+[hidden] {
+  display: none;
+}
+
 .theme-btn {
   font-family: var(--sans);
   font-size: 12.5px;
@@ -833,10 +845,16 @@ footer {
 
 @media (max-width: 600px) {
   .wrap {
-    padding: 24px 16px 56px;
+    padding: max(24px, env(safe-area-inset-top)) 16px max(56px, env(safe-area-inset-bottom));
   }
 
   .panel {
     padding: 15px;
+  }
+
+  .btn,
+  .tab-btn,
+  .theme-btn {
+    min-height: 36px;
   }
 }

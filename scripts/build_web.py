@@ -388,7 +388,7 @@ def main() -> int:
         flush=True,
     )
 
-    # 4. Copy static frontend assets with strict LF normalization + .nojekyll
+    # 4. Copy static frontend assets, PWA icons, manifest, and offline service worker
     for asset_name in ("index.html", "styles.css", "app.js"):
         src_asset = WEB_SRC_DIR / asset_name
         if not src_asset.is_file():
@@ -398,8 +398,116 @@ def main() -> int:
             raise SystemExit(f"Forbidden em-dash or en-dash found in {src_asset}")
         write_lf_text(WEB_DIST_DIR / asset_name, content)
 
+    icons_dir = WEB_SRC_DIR / "icons"
+    for icon_name in ("icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+        src_icon = icons_dir / icon_name
+        if not src_icon.is_file():
+            raise SystemExit(f"Missing PWA icon asset: {src_icon}")
+        if icon_name.endswith(".svg"):
+            write_lf_text(WEB_DIST_DIR / icon_name, src_icon.read_text(encoding="utf-8"))
+        else:
+            (WEB_DIST_DIR / icon_name).write_bytes(src_icon.read_bytes())
+
+    manifest_payload = {
+        "name": "VeriCore: Lean 4 & Safe Rust Checks",
+        "short_name": "VeriCore",
+        "description": "Eight systems failure modes checked in your browser via safe Rust WebAssembly and 436 constructive Lean 4.36.0 theorems.",
+        "start_url": "./",
+        "scope": "./",
+        "display": "standalone",
+        "background_color": "#faf8f5",
+        "theme_color": "#faf8f5",
+        "icons": [
+            {"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+            {"src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ],
+    }
+    write_lf_text(WEB_DIST_DIR / "manifest.webmanifest", json.dumps(manifest_payload, indent=2))
+
+    precache_urls = [
+        "./",
+        "./index.html",
+        "./styles.css",
+        "./app.js",
+        "./vericore_wasm.wasm",
+        "./theorems.json",
+        "./vericore-certificate.sarif",
+        "./manifest.webmanifest",
+        "./icon.svg",
+        "./icon-192.png",
+        "./icon-512.png",
+        "./apple-touch-icon.png",
+    ]
+    sw_source = "\n".join(
+        [
+            'const CACHE_NAME = "vericore-v1.0.2";',
+            f"const PRECACHE_URLS = {json.dumps(precache_urls, indent=2)};",
+            "",
+            'self.addEventListener("install", (event) => {',
+            "  event.waitUntil(",
+            "    caches",
+            "      .open(CACHE_NAME)",
+            "      .then((cache) => cache.addAll(PRECACHE_URLS))",
+            "      .then(() => self.skipWaiting()),",
+            "  );",
+            "});",
+            "",
+            'self.addEventListener("activate", (event) => {',
+            "  event.waitUntil(",
+            "    caches",
+            "      .keys()",
+            "      .then((keys) =>",
+            "        Promise.all(",
+            '          keys.filter((k) => k.startsWith("vericore-") && k !== CACHE_NAME).map((k) => caches.delete(k)),',
+            "        ),",
+            "      )",
+            "      .then(() => self.clients.claim()),",
+            "  );",
+            "});",
+            "",
+            'self.addEventListener("fetch", (event) => {',
+            "  const req = event.request;",
+            '  if (req.method !== "GET") {',
+            "    return;",
+            "  }",
+            "  const url = new URL(req.url);",
+            "  if (url.origin !== self.location.origin) {",
+            "    return;",
+            "  }",
+            '  if (req.mode === "navigate") {',
+            "    event.respondWith(",
+            "      fetch(req)",
+            "        .then((res) => {",
+            "          const copy = res.clone();",
+            '          void caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));',
+            "          return res;",
+            "        })",
+            '        .catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./"))),',
+            "    );",
+            "    return;",
+            "  }",
+            "  event.respondWith(",
+            "    caches.match(req).then((cached) => {",
+            "      const network = fetch(req)",
+            "        .then((res) => {",
+            "          if (res.ok) {",
+            "            const copy = res.clone();",
+            "            void caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));",
+            "          }",
+            "          return res;",
+            "        })",
+            "        .catch(() => cached);",
+            "      return cached || network;",
+            "    }),",
+            "  );",
+            "});",
+        ]
+    )
+    write_lf_text(WEB_DIST_DIR / "sw.js", sw_source)
+
     (WEB_DIST_DIR / ".nojekyll").write_bytes(b"")
-    print("[build_web] VeriCore WebAssembly page build complete.", flush=True)
+    print("[build_web] VeriCore WebAssembly PWA page build complete.", flush=True)
     return 0
 
 
