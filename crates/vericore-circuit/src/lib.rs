@@ -228,16 +228,73 @@ pub fn unroll_fredkin_to_toffoli(circuit: &[Gate]) -> Vec<Gate> {
     out
 }
 
+fn eval_circuit_bitsliced_64(circuit: &[Gate], base_state: u64) -> [u64; 64] {
+    let mut planes = [0u64; 64];
+    planes[0] = 0xAAAA_AAAA_AAAA_AAAA;
+    planes[1] = 0xCCCC_CCCC_CCCC_CCCC;
+    planes[2] = 0xF0F0_F0F0_F0F0_F0F0;
+    planes[3] = 0xFF00_FF00_FF00_FF00;
+    planes[4] = 0xFFFF_0000_FFFF_0000;
+    planes[5] = 0xFFFF_FFFF_0000_0000;
+    for (w, slot) in planes.iter_mut().enumerate().take(16).skip(6) {
+        if ((base_state >> w) & 1) != 0 {
+            *slot = u64::MAX;
+        }
+    }
+    for &gate in circuit {
+        if !is_well_formed(gate, 64) {
+            continue;
+        }
+        match gate {
+            Gate::X(t) => {
+                let ti = usize::from(t);
+                planes[ti] = !planes[ti];
+            }
+            Gate::Cx(c, t) => {
+                let ci = usize::from(c);
+                let ti = usize::from(t);
+                planes[ti] ^= planes[ci];
+            }
+            Gate::Swap(a, b) => {
+                planes.swap(usize::from(a), usize::from(b));
+            }
+            Gate::Ccx(c1, c2, t) => {
+                let m = planes[usize::from(c1)] & planes[usize::from(c2)];
+                planes[usize::from(t)] ^= m;
+            }
+            Gate::Cswap(c, a, b) => {
+                let ai = usize::from(a);
+                let bi = usize::from(b);
+                let diff = planes[usize::from(c)] & (planes[ai] ^ planes[bi]);
+                planes[ai] ^= diff;
+                planes[bi] ^= diff;
+            }
+        }
+    }
+    planes
+}
+
 /// Verify exhaustive computational-basis truth-table equivalence across all `2^num_wires` states
 /// (`num_wires <= 16`).
 #[must_use]
 pub fn circuits_truth_table_equivalent(a: &[Gate], b: &[Gate], num_wires: u8) -> bool {
     assert!(num_wires <= 16, "truth-table check supports up to 16 wires");
     let total_states = 1u64 << num_wires;
-    for state in 0..total_states {
-        if eval_circuit(a, state) != eval_circuit(b, state) {
+    if num_wires < 6 {
+        for state in 0..total_states {
+            if eval_circuit(a, state) != eval_circuit(b, state) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    let mut base_state = 0u64;
+    while base_state < total_states {
+        if eval_circuit_bitsliced_64(a, base_state) != eval_circuit_bitsliced_64(b, base_state) {
             return false;
         }
+        base_state += 64;
     }
     true
 }
@@ -270,6 +327,11 @@ mod tests {
         let unrolled = unroll_fredkin_to_toffoli(&fredkin);
         assert_eq!(unrolled.len(), 3);
         assert!(circuits_truth_table_equivalent(&fredkin, &unrolled, 8));
+        assert!(!circuits_truth_table_equivalent(
+            &fredkin,
+            &[Gate::Cx(3, 6)],
+            8
+        ));
     }
 
     #[test]

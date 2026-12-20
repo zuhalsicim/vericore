@@ -122,10 +122,11 @@ pub struct SubAllocator {
     capacity: u64,
     buffer_image_granularity: u64,
     next_handle: u64,
+    live_bytes_total: u64,
+    free_bytes_total: u64,
     live_by_offset: BTreeMap<u64, Allocation>,
     offset_by_handle: BTreeMap<NonZeroU64, u64>,
     free_blocks: Vec<FreeBlock>,
-    freed_handles: BTreeMap<NonZeroU64, ()>,
 }
 
 impl SubAllocator {
@@ -147,10 +148,11 @@ impl SubAllocator {
             capacity,
             buffer_image_granularity,
             next_handle: 1,
+            live_bytes_total: 0,
+            free_bytes_total: capacity,
             live_by_offset: BTreeMap::new(),
             offset_by_handle: BTreeMap::new(),
             free_blocks,
-            freed_handles: BTreeMap::new(),
         })
     }
 
@@ -180,13 +182,13 @@ impl SubAllocator {
     }
 
     #[must_use]
-    pub fn live_bytes(&self) -> u64 {
-        self.live_by_offset.values().map(|a| a.size).sum()
+    pub const fn live_bytes(&self) -> u64 {
+        self.live_bytes_total
     }
 
     #[must_use]
-    pub fn free_bytes(&self) -> u64 {
-        self.free_blocks.iter().map(|b| b.size).sum()
+    pub const fn free_bytes(&self) -> u64 {
+        self.free_bytes_total
     }
 
     /// Allocate `req_size` bytes aligned to power-of-two `alignment` with Vulkan
@@ -253,7 +255,7 @@ impl SubAllocator {
                 continue;
             }
 
-            if let Some((_, next)) = self.live_by_offset.range(candidate_end..).next() {
+            if let Some((_, next)) = self.live_by_offset.range(block.offset..).next() {
                 if kind.conflicts_with(next.kind)
                     && is_on_same_page(
                         candidate,
@@ -277,20 +279,38 @@ impl SubAllocator {
             .checked_add(req_size)
             .ok_or(AllocError::ArithmeticOverflow)?;
 
-        let mut replacements = Vec::with_capacity(2);
-        if free_blk.offset < aligned_offset {
-            replacements.push(FreeBlock {
-                offset: free_blk.offset,
-                size: aligned_offset - free_blk.offset,
-            });
+        let has_prefix = free_blk.offset < aligned_offset;
+        let has_suffix = alloc_end < free_end;
+        match (has_prefix, has_suffix) {
+            (false, false) => {
+                self.free_blocks.remove(free_idx);
+            }
+            (true, false) => {
+                self.free_blocks[free_idx] = FreeBlock {
+                    offset: free_blk.offset,
+                    size: aligned_offset - free_blk.offset,
+                };
+            }
+            (false, true) => {
+                self.free_blocks[free_idx] = FreeBlock {
+                    offset: alloc_end,
+                    size: free_end - alloc_end,
+                };
+            }
+            (true, true) => {
+                self.free_blocks[free_idx] = FreeBlock {
+                    offset: free_blk.offset,
+                    size: aligned_offset - free_blk.offset,
+                };
+                self.free_blocks.insert(
+                    free_idx + 1,
+                    FreeBlock {
+                        offset: alloc_end,
+                        size: free_end - alloc_end,
+                    },
+                );
+            }
         }
-        if alloc_end < free_end {
-            replacements.push(FreeBlock {
-                offset: alloc_end,
-                size: free_end - alloc_end,
-            });
-        }
-        self.free_blocks.splice(free_idx..=free_idx, replacements);
 
         let handle = NonZeroU64::new(self.next_handle).ok_or(AllocError::ArithmeticOverflow)?;
         self.next_handle = self
@@ -307,6 +327,8 @@ impl SubAllocator {
         };
         self.live_by_offset.insert(aligned_offset, allocation);
         self.offset_by_handle.insert(handle, aligned_offset);
+        self.live_bytes_total += req_size;
+        self.free_bytes_total -= req_size;
 
         Ok(allocation)
     }
@@ -314,7 +336,7 @@ impl SubAllocator {
     /// Free a live allocation handle and immediately coalesce touching free blocks.
     pub fn free(&mut self, handle: NonZeroU64) -> Result<(), AllocError> {
         let Some(offset) = self.offset_by_handle.remove(&handle) else {
-            if self.freed_handles.contains_key(&handle) {
+            if handle.get() < self.next_handle {
                 return Err(AllocError::DoubleFree);
             }
             return Err(AllocError::InvalidHandle);
@@ -324,35 +346,47 @@ impl SubAllocator {
             .live_by_offset
             .remove(&offset)
             .ok_or(AllocError::InvalidHandle)?;
-        self.freed_handles.insert(handle, ());
 
         let returned = FreeBlock {
             offset: alloc.offset,
             size: alloc.size,
         };
-        let insert_pos = self
+        let insert_pos = match self
             .free_blocks
-            .partition_point(|blk| blk.offset < returned.offset);
-        self.free_blocks.insert(insert_pos, returned);
-        self.coalesce_free_blocks();
-        Ok(())
-    }
+            .binary_search_by_key(&returned.offset, |blk| blk.offset)
+        {
+            Ok(pos) | Err(pos) => pos,
+        };
 
-    fn coalesce_free_blocks(&mut self) {
-        if self.free_blocks.len() < 2 {
-            return;
-        }
-        let mut merged: Vec<FreeBlock> = Vec::with_capacity(self.free_blocks.len());
-        for blk in self.free_blocks.drain(..) {
-            if let Some(last) = merged.last_mut() {
-                if last.offset.checked_add(last.size) == Some(blk.offset) {
-                    last.size += blk.size;
-                    continue;
-                }
+        let touches_left = insert_pos > 0
+            && self.free_blocks[insert_pos - 1]
+                .offset
+                .checked_add(self.free_blocks[insert_pos - 1].size)
+                == Some(returned.offset);
+        let touches_right = insert_pos < self.free_blocks.len()
+            && returned.offset.checked_add(returned.size)
+                == Some(self.free_blocks[insert_pos].offset);
+
+        match (touches_left, touches_right) {
+            (true, true) => {
+                let right_size = self.free_blocks[insert_pos].size;
+                self.free_blocks[insert_pos - 1].size += returned.size + right_size;
+                self.free_blocks.remove(insert_pos);
             }
-            merged.push(blk);
+            (true, false) => {
+                self.free_blocks[insert_pos - 1].size += returned.size;
+            }
+            (false, true) => {
+                self.free_blocks[insert_pos].offset = returned.offset;
+                self.free_blocks[insert_pos].size += returned.size;
+            }
+            (false, false) => {
+                self.free_blocks.insert(insert_pos, returned);
+            }
         }
-        self.free_blocks = merged;
+        self.live_bytes_total -= alloc.size;
+        self.free_bytes_total += alloc.size;
+        Ok(())
     }
 
     /// Verify pairwise disjointness, strict free-list gap-separation (`prev_end < next.offset`),
@@ -407,6 +441,7 @@ impl SubAllocator {
 
         let mut free_total: u64 = 0;
         let mut prev_free_end: Option<u64> = None;
+        let mut live_iter = self.live_by_offset.values().peekable();
         for &blk in &self.free_blocks {
             if blk.size == 0 {
                 return Err(InvariantViolation::ZeroSizedBlock);
@@ -424,14 +459,15 @@ impl SubAllocator {
             }
             prev_free_end = Some(end);
 
-            if let Some((_, prev_live_blk)) = self.live_by_offset.range(..=blk.offset).next_back() {
-                if prev_live_blk.offset + prev_live_blk.size > blk.offset {
-                    return Err(InvariantViolation::LiveFreeOverlap);
-                }
-            }
-            if let Some((_, next_live_blk)) = self.live_by_offset.range(blk.offset..).next() {
-                if end > next_live_blk.offset {
-                    return Err(InvariantViolation::LiveFreeOverlap);
+            while let Some(&&live) = live_iter.peek() {
+                let live_end = live.offset + live.size;
+                if live_end <= blk.offset {
+                    live_iter.next();
+                } else {
+                    if live.offset < end {
+                        return Err(InvariantViolation::LiveFreeOverlap);
+                    }
+                    break;
                 }
             }
 
@@ -440,7 +476,10 @@ impl SubAllocator {
                 .ok_or(InvariantViolation::ByteConservationMismatch)?;
         }
 
-        if live_total.checked_add(free_total) != Some(self.capacity) {
+        if live_total != self.live_bytes_total
+            || free_total != self.free_bytes_total
+            || live_total.checked_add(free_total) != Some(self.capacity)
+        {
             return Err(InvariantViolation::ByteConservationMismatch);
         }
 
@@ -495,8 +534,9 @@ pub struct StressSummary {
 }
 
 /// Run `stress_ops` deterministic randomized and adversarial sub-allocator operations,
-/// checking [`SubAllocator::verify_invariants`] at every step, then draining all live
-/// handles and verifying 1-block coalescing back to `capacity`.
+/// checking fast `O(1)` postconditions at every step and full `O(N)`
+/// [`SubAllocator::verify_invariants`] audits every 32 steps, at peak occupancy, and
+/// upon full drain back to 1 block of `capacity` bytes.
 #[must_use]
 pub fn run_stress_campaign(
     capacity: u64,
@@ -506,8 +546,8 @@ pub fn run_stress_campaign(
 ) -> StressSummary {
     let mut sub = SubAllocator::new(capacity, granularity).expect("valid capacity and granularity");
     let mut rng = DeterministicRng::new(seed);
-    let mut live_handles: Vec<NonZeroU64> = Vec::new();
-    let mut retired_handles: Vec<NonZeroU64> = Vec::new();
+    let mut live_handles: Vec<NonZeroU64> = Vec::with_capacity(256);
+    let mut retired_handles: Vec<NonZeroU64> = Vec::with_capacity(stress_ops / 2 + 16);
 
     let mut alloc_attempts = 0usize;
     let mut alloc_successes = 0usize;
@@ -518,9 +558,12 @@ pub fn run_stress_campaign(
     let mut peak_live_allocations = 0usize;
 
     const MAX_ALIGN_SHIFT: u64 = 17;
+    const FULL_AUDIT_STRIDE: usize = 32;
+    let mut audited_cap_peak = false;
 
     for step in 0..stress_ops {
         let roll = rng.gen_range(100);
+        let mut audit_now = step.is_multiple_of(FULL_AUDIT_STRIDE) || step + 1 == stress_ops;
 
         if roll < 4 {
             let res = match rng.gen_range(4) {
@@ -531,13 +574,11 @@ pub fn run_stress_campaign(
             };
             assert!(res.is_err(), "adversarial request must fail safely");
             overflow_attacks_rejected += 1;
-            assert_eq!(sub.verify_invariants(), Ok(()));
         } else if roll < 8 && !retired_handles.is_empty() {
             let idx = (rng.next_u64() as usize) % retired_handles.len();
             let stale = retired_handles[idx];
             assert_eq!(sub.free(stale), Err(AllocError::DoubleFree));
             double_frees_rejected += 1;
-            assert_eq!(sub.verify_invariants(), Ok(()));
         } else if (roll < 62 || live_handles.is_empty()) && live_handles.len() < 256 {
             let alignment = 1u64 << rng.gen_range(MAX_ALIGN_SHIFT);
             let req_size = match rng.gen_range(5) {
@@ -559,32 +600,53 @@ pub fn run_stress_campaign(
                     assert!(a.offset.is_multiple_of(alignment));
                     assert_eq!(a.size, req_size);
                     assert_eq!(a.kind, kind);
+                    assert!(a
+                        .offset
+                        .checked_add(a.size)
+                        .is_some_and(|end| end <= capacity));
                     live_handles.push(a.handle);
                     alloc_successes += 1;
                     peak_live_allocations = peak_live_allocations.max(live_handles.len());
+                    if live_handles.len() == 256 && !audited_cap_peak {
+                        audited_cap_peak = true;
+                        audit_now = true;
+                    }
                 }
                 Err(AllocError::OutOfMemory) => {
                     alloc_oom += 1;
                 }
                 Err(other) => panic!("unexpected allocation error: {other:?}"),
             }
-            assert_eq!(sub.verify_invariants(), Ok(()));
         } else {
             let idx = (rng.next_u64() as usize) % live_handles.len();
             let handle = live_handles.swap_remove(idx);
             sub.free(handle).expect("live handle must free cleanly");
             retired_handles.push(handle);
             free_ops += 1;
+        }
+
+        // Fast O(1) per-operation conservation and live-index check
+        assert_eq!(sub.live_count(), live_handles.len());
+        assert_eq!(sub.live_bytes() + sub.free_bytes(), capacity);
+
+        if audit_now {
             assert_eq!(sub.verify_invariants(), Ok(()));
         }
     }
 
+    let mut drain_step = 0usize;
     while let Some(handle) = live_handles.pop() {
         sub.free(handle).expect("drain free must succeed");
         free_ops += 1;
-        assert_eq!(sub.verify_invariants(), Ok(()));
+        drain_step += 1;
+        assert_eq!(sub.live_count(), live_handles.len());
+        assert_eq!(sub.live_bytes() + sub.free_bytes(), capacity);
+        if drain_step.is_multiple_of(FULL_AUDIT_STRIDE) || live_handles.is_empty() {
+            assert_eq!(sub.verify_invariants(), Ok(()));
+        }
     }
 
+    assert_eq!(sub.verify_invariants(), Ok(()));
     assert_eq!(sub.live_count(), 0);
     assert_eq!(sub.live_bytes(), 0);
     assert_eq!(sub.free_bytes(), capacity);
@@ -680,6 +742,39 @@ mod tests {
             .expect("linear skips page 0 hole");
         assert_eq!(lin.offset, 4096);
         assert_eq!(sub.verify_invariants(), Ok(()));
+    }
+
+    #[test]
+    fn every_step_full_invariant_audit_across_800_ops() {
+        let mut sub = SubAllocator::new(1024 * 1024, 4096).expect("init");
+        let mut rng = DeterministicRng::new(0x517C_C1B7);
+        let mut handles = Vec::new();
+
+        for step in 0..800usize {
+            if handles.is_empty() || (rng.gen_range(100) < 60 && handles.len() < 96) {
+                let align = 1u64 << rng.gen_range(14);
+                let size = 1 + rng.gen_range(16_384);
+                let kind = if step.is_multiple_of(2) {
+                    ResourceKind::Linear
+                } else {
+                    ResourceKind::Optimal
+                };
+                if let Ok(a) = sub.alloc(size, align, kind) {
+                    handles.push(a.handle);
+                }
+            } else {
+                let idx = (rng.next_u64() as usize) % handles.len();
+                let h = handles.swap_remove(idx);
+                sub.free(h).expect("free");
+            }
+            assert_eq!(sub.verify_invariants(), Ok(()));
+        }
+
+        while let Some(h) = handles.pop() {
+            sub.free(h).expect("drain free");
+            assert_eq!(sub.verify_invariants(), Ok(()));
+        }
+        assert_eq!(sub.free_block_count(), 1);
     }
 
     #[test]

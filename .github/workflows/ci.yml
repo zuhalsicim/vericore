@@ -85,6 +85,14 @@ jobs:
       - name: Run workspace unit and differential tests
         run: cargo test --workspace
 
+      - name: Run single-dependency quickstart example
+        run: cargo run -p vericore --example quickstart
+
+      - name: Run live side-by-side CLI demos and domain guide
+        run: |
+          cargo run -p vericore-cli -- demo
+          cargo run -p vericore-cli -- explain sql
+
       - name: Emit and validate SARIF 2.1.0 verification certificate
         shell: bash
         run: |
@@ -98,6 +106,7 @@ jobs:
           inv = sarif["runs"][0]["invocations"][0]
           assert inv["executionSuccessful"] is True, "certificate invocation failed"
           props = inv["properties"]
+          assert props["rustCrateCount"] == 10, f"expected 10 workspace crates, got {props['rustCrateCount']}"
           assert props["rustUnsafeTokenCount"] == 0, "unexpected unsafe token count"
           assert props["leanSorryTokenCount"] == 0, "unexpected sorry token count"
           assert props["domainsVerified"] == 8, "expected all 8 domains verified"

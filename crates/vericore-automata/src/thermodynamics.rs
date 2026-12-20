@@ -412,9 +412,7 @@ pub fn audit_margolus_4x4_landauer(rule: MargolusRule, temperature_k: f64) -> La
     };
     audit_finite_state_map(label, 16, temperature_k, |state| {
         let s16 = u16::try_from(state & 0xFFFF).unwrap_or(0);
-        let mut gas = HppGas::from_u16_torus4x4(s16, rule);
-        gas.step_forward();
-        usize::from(gas.to_u16_torus4x4())
+        usize::from(HppGas::step_u16_torus4x4_fast(s16, rule))
     })
 }
 

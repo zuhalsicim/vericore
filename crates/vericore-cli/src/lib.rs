@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 
 //! Command-line engine for `vericore`:
+//! - `demo`: executes live side-by-side comparisons of naive unverified code against
+//!   VeriCore guards across one or all 8 domains.
+//! - `explain`: prints plain-English explanations of the real-world bug, Lean 4.36.0
+//!   theorems, and minimal 5-line safe Rust usage for one or all 8 domains.
 //! - `list-domains`: lists all 8 proof-carrying domains, Rust crates, Lean 4 proof namespaces,
 //!   and unified source repositories.
 //! - `self-test`: executes deterministic runtime differential invariant checks across all 8 crates.
@@ -9,10 +13,18 @@
 //!   keyword tokens and zero Lean proof placeholders, executes all 8 domain self-tests, and
 //!   emits a Proof-Carrying Verification Certificate in JSON, Markdown, or SARIF 2.1.0.
 
+pub mod demo;
+pub mod explain;
+
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+pub use demo::{render_demos, run_demos, DemoRecord};
+pub use explain::{
+    render_explain, select_explanations, DomainExplanation, ExplainFormat, EXPLANATIONS,
+};
 
 use vericore_automata::{
     audit_elementary_ring_landauer, audit_margolus_4x4_landauer, audit_second_order_ring_landauer,
@@ -136,7 +148,7 @@ pub enum CertFormat {
     Sarif,
 }
 
-/// Output format for `list-domains` and `self-test`.
+/// Output format for `list-domains`, `self-test`, and `demo`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableOrJson {
     Table,
@@ -146,6 +158,14 @@ pub enum TableOrJson {
 /// Parsed CLI command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    Explain {
+        domain: Option<&'static str>,
+        format: ExplainFormat,
+    },
+    Demo {
+        domain: Option<&'static str>,
+        format: TableOrJson,
+    },
     ListDomains {
         format: TableOrJson,
     },
@@ -232,6 +252,94 @@ pub struct VerificationCertificate {
     pub all_passed: bool,
 }
 
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b_chars: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
+    let mut curr = vec![0usize; b_chars.len() + 1];
+
+    for (i, ca) in a.chars().enumerate() {
+        curr[0] = i + 1;
+        for (j, &cb) in b_chars.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b_chars.len()]
+}
+
+/// Suggest the closest canonical domain ID for a misspelled or alias domain query.
+#[must_use]
+pub fn suggest_domain(input: &str) -> Option<&'static str> {
+    let mut norm = input.trim().to_ascii_lowercase().replace('_', "-");
+    if let Some(stripped) = norm.strip_prefix("vericore-") {
+        norm = stripped.to_string();
+    }
+    if norm.is_empty() {
+        return None;
+    }
+
+    for d in &DOMAINS {
+        if d.id == norm {
+            return Some(d.id);
+        }
+    }
+
+    let keyword_match = match norm.as_str() {
+        "kem" | "ml-kem" | "mlkem" | "libcrux" | "barrett" | "montgomery" | "secret"
+        | "secrets" | "cryptography" => Some("crypto"),
+        "gpu" | "alloc" | "suballoc" | "vulkan" | "granularity" | "allocator" => Some("gpu-alloc"),
+        "ring" | "dma" | "l4virtio" | "virtqueue" | "vring" => Some("virtio"),
+        "probability" | "frechet" | "rational" | "boole" | "bounds" => Some("prob"),
+        "clawvm" | "steno" | "saga" | "writeback" | "journal" | "occ" => Some("storage"),
+        "postgres" | "postgresql" | "sqlite" | "rls" | "kleene" | "query" => Some("sql"),
+        "ca" | "rule30" | "rule-30" | "hpp" | "landauer" | "reversible" | "finitum" | "sha256" => {
+            Some("automata")
+        }
+        "quantum" | "qiskit" | "toffoli" | "fredkin" | "ccx" | "cswap" | "gates" => Some("circuit"),
+        _ => None,
+    };
+    if keyword_match.is_some() {
+        return keyword_match;
+    }
+
+    if norm.len() >= 2 {
+        for d in &DOMAINS {
+            if d.id.starts_with(&norm) || d.id.contains(&norm) {
+                return Some(d.id);
+            }
+        }
+    }
+
+    let mut best: Option<(&'static str, usize)> = None;
+    for d in &DOMAINS {
+        let dist = edit_distance(&norm, d.id);
+        if dist <= 3 && best.is_none_or(|(_, b_dist)| dist < b_dist) {
+            best = Some((d.id, dist));
+        }
+    }
+    best.map(|(id, _)| id)
+}
+
+/// Resolve an exact canonical domain ID or return a helpful error message with suggestions.
+pub fn resolve_domain_id(raw: &str) -> Result<&'static str, String> {
+    for d in &DOMAINS {
+        if d.id == raw {
+            return Ok(d.id);
+        }
+    }
+    let valid_list = "crypto, gpu-alloc, virtio, prob, storage, sql, automata, circuit";
+    if let Some(suggestion) = suggest_domain(raw) {
+        Err(format!(
+            "unknown domain '{raw}'; did you mean '{suggestion}'? (valid domains: {valid_list})"
+        ))
+    } else {
+        Err(format!(
+            "unknown domain '{raw}' (valid domains: {valid_list})"
+        ))
+    }
+}
+
 /// Parse command-line arguments (excluding `argv[0]`).
 pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let Some(sub) = args.first().map(String::as_str) else {
@@ -240,6 +348,90 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
 
     match sub {
         "-h" | "--help" | "help" => Ok(Command::Help),
+        "explain" => {
+            let mut domain = None;
+            let mut format = ExplainFormat::Markdown;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "-h" | "--help" => return Ok(Command::Help),
+                    "--json" => {
+                        format = ExplainFormat::Json;
+                        i += 1;
+                    }
+                    "--format" => {
+                        let val = args
+                            .get(i + 1)
+                            .ok_or_else(|| "missing value after --format".to_string())?;
+                        format = match val.as_str() {
+                            "markdown" | "md" => ExplainFormat::Markdown,
+                            "json" => ExplainFormat::Json,
+                            other => {
+                                return Err(format!(
+                                    "unsupported explain format '{other}' (expected markdown or json)"
+                                ))
+                            }
+                        };
+                        i += 2;
+                    }
+                    other if other.starts_with('-') => {
+                        return Err(format!("unknown argument for explain: '{other}'"));
+                    }
+                    other => {
+                        if domain.is_some() {
+                            return Err(format!(
+                                "unexpected extra domain argument '{other}' for explain"
+                            ));
+                        }
+                        domain = Some(resolve_domain_id(other)?);
+                        i += 1;
+                    }
+                }
+            }
+            Ok(Command::Explain { domain, format })
+        }
+        "demo" => {
+            let mut domain = None;
+            let mut format = TableOrJson::Table;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "-h" | "--help" => return Ok(Command::Help),
+                    "--json" => {
+                        format = TableOrJson::Json;
+                        i += 1;
+                    }
+                    "--format" => {
+                        let val = args
+                            .get(i + 1)
+                            .ok_or_else(|| "missing value after --format".to_string())?;
+                        format = match val.as_str() {
+                            "table" => TableOrJson::Table,
+                            "json" => TableOrJson::Json,
+                            other => {
+                                return Err(format!(
+                                    "unsupported demo format '{other}' (expected table or json)"
+                                ))
+                            }
+                        };
+                        i += 2;
+                    }
+                    other if other.starts_with('-') => {
+                        return Err(format!("unknown argument for demo: '{other}'"));
+                    }
+                    other => {
+                        if domain.is_some() {
+                            return Err(format!(
+                                "unexpected extra domain argument '{other}' for demo"
+                            ));
+                        }
+                        domain = Some(resolve_domain_id(other)?);
+                        i += 1;
+                    }
+                }
+            }
+            Ok(Command::Demo { domain, format })
+        }
         "list-domains" => {
             let mut format = TableOrJson::Table;
             let mut i = 1;
@@ -354,23 +546,50 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             })
         }
         other => Err(format!(
-            "unknown subcommand '{other}' (expected list-domains, self-test, or certify)"
+            "unknown subcommand '{other}' (expected demo, explain, list-domains, self-test, or certify)"
         )),
     }
 }
 
-/// Usage help text.
+/// Friendly zero-argument Quickstart and Subcommand Guide.
 #[must_use]
 pub fn help_text() -> &'static str {
-    "vericore 0.1.0 - Proof-carrying Lean 4 + Rust systems verification suite\n\
-     \n\
-     USAGE:\n\
-     \x20 vericore list-domains [--format table|json]\n\
-     \x20 vericore self-test [--format table|json]\n\
-     \x20 vericore certify [--lean-dir <path>] [--crates-dir <path>] [--format json|markdown|sarif] [--output <file>]\n"
+    concat!(
+        "vericore ",
+        env!("CARGO_PKG_VERSION"),
+        " - Proof-carrying Lean 4.36.0 and safe Rust verification suite\n",
+        "\n",
+        "VeriCore pairs 436 exported constructive Lean 4.36.0 theorems (0 sorryAx,\n",
+        "0 Classical.choice) with eight zero-dependency safe Rust verification engines.\n",
+        "\n",
+        "QUICKSTART:\n",
+        "  vericore demo                     Run live Naive-vs-VeriCore bug guards across all 8 domains\n",
+        "  vericore demo sql                 Run the live SQL three-valued logic and RLS guard demo\n",
+        "  vericore explain                  Read plain-English guides and 5-line Rust snippets for all 8 domains\n",
+        "  vericore explain gpu-alloc        Explain the Vulkan page-aliasing bug, Lean proofs, and Rust API\n",
+        "  vericore self-test                Execute all 361,869 runtime differential invariant checks\n",
+        "  vericore certify --lean-dir lean  Emit a SHA-256 Merkle proof-carrying verification certificate\n",
+        "\n",
+        "SUBCOMMANDS:\n",
+        "  demo [<domain>] [--format table|json]\n",
+        "      Compare naive unverified behavior against VeriCore guards on concrete inputs.\n",
+        "  explain [<domain>] [--format markdown|json]\n",
+        "      Explain the real-world bug, Lean 4.36.0 theorems, and safe Rust usage in plain English.\n",
+        "  list-domains [--format table|json]\n",
+        "      List all 8 domains, Rust crates, Lean 4 namespaces, and unified source repositories.\n",
+        "  self-test [--format table|json]\n",
+        "      Run deterministic differential invariant checks across all 8 domain crates.\n",
+        "  certify [--lean-dir <path>] [--crates-dir <path>] [--format json|markdown|sarif] [--output <file>]\n",
+        "      Audit Lean and Rust sources and emit a deterministic JSON, Markdown, or SARIF 2.1.0 certificate.\n",
+        "  help\n",
+        "      Print this quickstart and subcommand guide.\n",
+        "\n",
+        "DOMAINS:\n",
+        "  crypto, gpu-alloc, virtio, prob, storage, sql, automata, circuit\n"
+    )
 }
 
-fn json_escape(s: &str) -> String {
+pub(crate) fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
         match ch {
@@ -1408,7 +1627,8 @@ pub fn build_certificate(
         && lean.total_sorry_tokens == 0;
 
     let root_payload = format!(
-        "vericore:0.1.0\nlean_merkle:{}\ncrates_merkle:{}\ntheorems:{}\nlemmas:{}\nsorry:{}\nrust_forbidden:{}\nself_tests_passed:{}\n",
+        "vericore:{}\nlean_merkle:{}\ncrates_merkle:{}\ntheorems:{}\nlemmas:{}\nsorry:{}\nrust_forbidden:{}\nself_tests_passed:{}\n",
+        env!("CARGO_PKG_VERSION"),
         lean.merkle_sha256,
         rust.merkle_sha256,
         lean.total_theorems,
@@ -1442,7 +1662,7 @@ fn render_certificate_json(cert: &VerificationCertificate) -> String {
     let mut out = String::new();
     out.push_str("{\n");
     let _ = writeln!(out, "  \"tool\": \"vericore\",");
-    let _ = writeln!(out, "  \"version\": \"0.1.0\",");
+    let _ = writeln!(out, "  \"version\": \"{}\",", env!("CARGO_PKG_VERSION"));
     let _ = writeln!(
         out,
         "  \"status\": \"{}\",",
@@ -1615,7 +1835,11 @@ fn render_certificate_sarif(cert: &VerificationCertificate) -> String {
     out.push_str("  \"runs\": [\n    {\n");
     out.push_str("      \"tool\": {\n        \"driver\": {\n");
     out.push_str("          \"name\": \"vericore\",\n");
-    out.push_str("          \"version\": \"0.1.0\",\n");
+    let _ = writeln!(
+        out,
+        "          \"version\": \"{}\",",
+        env!("CARGO_PKG_VERSION")
+    );
     out.push_str("          \"informationUri\": \"https://github.com/zuhalsicim/vericore\",\n");
     out.push_str("          \"rules\": [\n");
     out.push_str("            {\n              \"id\": \"VC001\",\n              \"name\": \"RustZeroUnsafeTokens\",\n              \"shortDescription\": { \"text\": \"Verify zero unsafe keyword tokens across all workspace Rust crates\" }\n            },\n");
@@ -1732,6 +1956,17 @@ fn render_certificate_sarif(cert: &VerificationCertificate) -> String {
 pub fn execute_command(cmd: Command) -> Result<String, String> {
     match cmd {
         Command::Help => Ok(help_text().to_string()),
+        Command::Explain { domain, format } => Ok(render_explain(domain, format)),
+        Command::Demo { domain, format } => {
+            let records = run_demos(domain);
+            let all_guarded = records.iter().all(|r| r.guarded);
+            let rendered = render_demos(&records, format);
+            if all_guarded {
+                Ok(rendered)
+            } else {
+                Err(rendered)
+            }
+        }
         Command::ListDomains { format } => Ok(render_list_domains(format)),
         Command::SelfTest { format } => {
             let results = run_all_self_tests();
@@ -1839,7 +2074,7 @@ mod tests {
             cert1.certificate_merkle_sha256, cert2.certificate_merkle_sha256,
             "certificate Merkle digest must be 100% deterministic"
         );
-        assert_eq!(cert1.rust.crates.len(), 9);
+        assert_eq!(cert1.rust.crates.len(), 10);
         assert_eq!(cert1.rust.total_forbidden_tokens, 0);
         assert_eq!(cert1.lean.total_sorry_tokens, 0);
         if cert1.lean.lean_dir_present {
@@ -1876,5 +2111,151 @@ mod tests {
         let disk_sarif = fs::read_to_string(&out_file).expect("read sarif");
         assert_eq!(disk_sarif, sarif);
         let _ = fs::remove_file(&out_file);
+    }
+
+    fn assert_no_em_or_en_dashes(text: &str, label: &str) {
+        assert!(
+            !text.contains('\u{2014}'),
+            "{label} contains forbidden em-dash"
+        );
+        assert!(
+            !text.contains('\u{2013}'),
+            "{label} contains forbidden en-dash"
+        );
+    }
+
+    fn assert_clean_markdown_prose(md: &str, label: &str) {
+        assert_no_em_or_en_dashes(md, label);
+        let mut in_fence = false;
+        for (line_no, line) in md.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence || trimmed.starts_with("[![") || trimmed.starts_with("![") {
+                continue;
+            }
+            // Strip inline backtick code spans before checking prose for exclamation marks
+            let mut in_code = false;
+            for ch in line.chars() {
+                if ch == '`' {
+                    in_code = !in_code;
+                } else if !in_code && ch == '!' {
+                    panic!(
+                        "{label} contains prose exclamation mark on line {}: {line}",
+                        line_no + 1
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cli_zero_arg_help_prints_friendly_quickstart_guide() {
+        let cmd = parse_args(&[]).expect("zero args returns help");
+        assert_eq!(cmd, Command::Help);
+        let help = execute_command(cmd).expect("help succeeds");
+        assert!(help.contains("vericore 0.2.0"));
+        assert!(help.contains("QUICKSTART:"));
+        assert!(help.contains("SUBCOMMANDS:"));
+        assert!(help.contains("vericore demo"));
+        assert!(help.contains("vericore explain"));
+        for d in &DOMAINS {
+            assert!(help.contains(d.id));
+        }
+        assert_no_em_or_en_dashes(&help, "help_text");
+        assert!(!help.contains('!'), "help_text must not contain !");
+    }
+
+    #[test]
+    fn cli_explain_covers_all_domains_verifies_lean_paths_and_suggests_typos() {
+        let ws = default_workspace_root();
+        for exp in &EXPLANATIONS {
+            assert!(exp.safe_rust_usage.contains("use vericore::"));
+            for &rel in exp.lean_files {
+                assert!(
+                    ws.join(rel).is_file(),
+                    "explained Lean proof file missing on disk: {rel}"
+                );
+            }
+        }
+
+        let all_md = execute_command(parse_args(&["explain".into()]).expect("parse explain"))
+            .expect("exec explain");
+        for d in &DOMAINS {
+            assert!(all_md.contains(&format!("## {} (", d.id)));
+        }
+        assert!(all_md.contains("### 1. The Real-World Bug"));
+        assert!(all_md.contains("### 2. What Lean 4.36.0 Proves"));
+        assert!(all_md.contains("### 3. Safe Rust Usage"));
+        assert_clean_markdown_prose(&all_md, "explain markdown");
+
+        let sql_json = execute_command(
+            parse_args(&[
+                "explain".into(),
+                "sql".into(),
+                "--format".into(),
+                "json".into(),
+            ])
+            .expect("parse explain sql json"),
+        )
+        .expect("exec explain sql json");
+        assert!(sql_json.contains("\"domain\": \"sql\""));
+        assert!(sql_json.contains("\"lean/SqlRewriteGuard.lean\""));
+        assert!(!sql_json.contains("\"domain\": \"crypto\""));
+        assert_no_em_or_en_dashes(&sql_json, "explain sql json");
+
+        let err_sql = parse_args(&["explain".into(), "sqll".into()]).unwrap_err();
+        assert!(err_sql.contains("did you mean 'sql'?"), "got: {err_sql}");
+
+        let err_gpu = parse_args(&["explain".into(), "gpu_alloc".into()]).unwrap_err();
+        assert!(
+            err_gpu.contains("did you mean 'gpu-alloc'?"),
+            "got: {err_gpu}"
+        );
+    }
+
+    #[test]
+    fn cli_demo_executes_all_8_live_guards_in_table_and_json() {
+        let demo_table =
+            execute_command(parse_args(&["demo".into()]).expect("parse demo")).expect("exec demo");
+        assert!(demo_table.contains("SUMMARY: 8/8 live Naive-vs-VeriCore demonstrations verified"));
+        for d in &DOMAINS {
+            assert!(demo_table.contains(d.id));
+            assert!(demo_table.contains(d.rule_id));
+        }
+        assert_no_em_or_en_dashes(&demo_table, "demo table");
+        assert!(!demo_table.contains('!'), "demo table must not contain !");
+
+        let single_json = execute_command(
+            parse_args(&[
+                "demo".into(),
+                "circuit".into(),
+                "--format".into(),
+                "json".into(),
+            ])
+            .expect("parse demo circuit json"),
+        )
+        .expect("exec demo circuit json");
+        assert!(single_json.contains("\"domain\": \"circuit\""));
+        assert!(single_json.contains("\"status\": \"GUARDED\""));
+        assert!(single_json.contains("30 1q/2q Clifford+T gates"));
+        assert!(!single_json.contains("\"domain\": \"crypto\""));
+        assert_no_em_or_en_dashes(&single_json, "demo circuit json");
+
+        let err_typo = parse_args(&["demo".into(), "cripto".into()]).unwrap_err();
+        assert!(
+            err_typo.contains("did you mean 'crypto'?"),
+            "got: {err_typo}"
+        );
+    }
+
+    #[test]
+    fn readme_prose_has_zero_em_dashes_en_dashes_or_exclamation_marks() {
+        let readme_path = default_workspace_root().join("README.md");
+        if let Ok(readme) = fs::read_to_string(&readme_path) {
+            assert_clean_markdown_prose(&readme, "README.md");
+        }
     }
 }

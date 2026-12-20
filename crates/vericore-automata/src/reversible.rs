@@ -225,10 +225,66 @@ impl HppGas {
     #[must_use]
     pub fn from_u16_torus4x4(state: u16, rule: MargolusRule) -> Self {
         let mut gas = Self::with_rule(4, 4, rule);
-        for (y, slot) in gas.words.iter_mut().enumerate().take(4) {
-            *slot = u64::from((state >> (y * 4)) & 0xF);
-        }
+        gas.reset_u16_torus4x4(state);
         gas
+    }
+
+    #[inline]
+    pub(crate) fn reset_u16_torus4x4(&mut self, state: u16) {
+        debug_assert!(self.width == 4 && self.height == 4);
+        self.reversed = false;
+        self.words[0] = u64::from(state & 0xF);
+        self.words[1] = u64::from((state >> 4) & 0xF);
+        self.words[2] = u64::from((state >> 8) & 0xF);
+        self.words[3] = u64::from((state >> 12) & 0xF);
+    }
+
+    /// Branchless register-only 1-cycle forward step on a packed 4x4 periodic torus (`u16`),
+    /// bit-for-bit identical to `from_u16_torus4x4` + `step_forward` + `to_u16_torus4x4`.
+    #[inline]
+    #[must_use]
+    pub(crate) fn step_u16_torus4x4_fast(state: u16, rule: MargolusRule) -> u16 {
+        let lut_even = rule.partition_lut(false, false);
+        let lut_odd = rule.partition_lut(true, false);
+
+        let r0 = usize::from(state & 0xF);
+        let r1 = usize::from((state >> 4) & 0xF);
+        let r2 = usize::from((state >> 8) & 0xF);
+        let r3 = usize::from((state >> 12) & 0xF);
+
+        // Even Margolus partition: (r0, r1) and (r2, r3)
+        let b00 = usize::from(lut_even[(r0 & 0x3) | ((r1 & 0x3) << 2)]);
+        let b10 = usize::from(lut_even[((r0 >> 2) & 0x3) | (r1 & 0xC)]);
+        let b01 = usize::from(lut_even[(r2 & 0x3) | ((r3 & 0x3) << 2)]);
+        let b11 = usize::from(lut_even[((r2 >> 2) & 0x3) | (r3 & 0xC)]);
+
+        let e0 = (b00 & 0x3) | ((b10 & 0x3) << 2);
+        let e1 = (b00 >> 2) | (b10 & 0xC);
+        let e2 = (b01 & 0x3) | ((b11 & 0x3) << 2);
+        let e3 = (b01 >> 2) | (b11 & 0xC);
+
+        // Odd Margolus partition: shift right 1, apply to (s1, s2) and (s3, s0), shift left 1
+        let s0 = ((e0 >> 1) | ((e0 & 1) << 3)) & 0xF;
+        let s1 = ((e1 >> 1) | ((e1 & 1) << 3)) & 0xF;
+        let s2 = ((e2 >> 1) | ((e2 & 1) << 3)) & 0xF;
+        let s3 = ((e3 >> 1) | ((e3 & 1) << 3)) & 0xF;
+
+        let m00 = usize::from(lut_odd[(s1 & 0x3) | ((s2 & 0x3) << 2)]);
+        let m10 = usize::from(lut_odd[((s1 >> 2) & 0x3) | (s2 & 0xC)]);
+        let m01 = usize::from(lut_odd[(s3 & 0x3) | ((s0 & 0x3) << 2)]);
+        let m11 = usize::from(lut_odd[((s3 >> 2) & 0x3) | (s0 & 0xC)]);
+
+        let n1 = (m00 & 0x3) | ((m10 & 0x3) << 2);
+        let n2 = (m00 >> 2) | (m10 & 0xC);
+        let n3 = (m01 & 0x3) | ((m11 & 0x3) << 2);
+        let n0 = (m01 >> 2) | (m11 & 0xC);
+
+        let o0 = ((n0 << 1) | (n0 >> 3)) & 0xF;
+        let o1 = ((n1 << 1) | (n1 >> 3)) & 0xF;
+        let o2 = ((n2 << 1) | (n2 >> 3)) & 0xF;
+        let o3 = ((n3 << 1) | (n3 >> 3)) & 0xF;
+
+        (o0 | (o1 << 4) | (o2 << 8) | (o3 << 12)) as u16
     }
 
     #[must_use]
@@ -612,5 +668,18 @@ mod tests {
         gas.reverse_time();
         assert_eq!(gas.hamming_distance(&initial_gas), 0);
         assert_eq!(gas, initial_gas);
+
+        // Verify fast register 4x4 torus step matches HppGas SWAR step across sampled states
+        for rule in [MargolusRule::HppGas, MargolusRule::Critters] {
+            let mut ref_gas = HppGas::with_rule(4, 4, rule);
+            for s in (0u16..=u16::MAX).step_by(17) {
+                ref_gas.reset_u16_torus4x4(s);
+                ref_gas.step_forward();
+                assert_eq!(
+                    HppGas::step_u16_torus4x4_fast(s, rule),
+                    ref_gas.to_u16_torus4x4()
+                );
+            }
+        }
     }
 }

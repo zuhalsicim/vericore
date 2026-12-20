@@ -1,0 +1,22 @@
+[package]
+name = "vericore"
+description = "Single-dependency safe Rust umbrella crate re-exporting all eight Lean 4.36.0 verified systems and scientific computing engines in VeriCore."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+vericore-automata = { path = "../vericore-automata" }
+vericore-circuit = { path = "../vericore-circuit" }
+vericore-crypto = { path = "../vericore-crypto" }
+vericore-gpu-alloc = { path = "../vericore-gpu-alloc" }
+vericore-prob = { path = "../vericore-prob" }
+vericore-sql = { path = "../vericore-sql" }
+vericore-storage = { path = "../vericore-storage" }
+vericore-virtio = { path = "../vericore-virtio" }
+
+[lints]
+workspace = true
