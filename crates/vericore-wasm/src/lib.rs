@@ -20,9 +20,9 @@ use vericore::circuit::{
 };
 use vericore::crypto::{
     barrett_reduce, barrett_reduce_checked, cond_subtract_3329_branchless,
-    cond_subtract_3329_portable, ct_cswap_u64, ct_is_all_zero_slice, ct_is_all_zero_u64,
-    ct_mask_u32, ct_mask_u64, ct_select_u64, ct_select_u8, montgomery_multiply_fe_by_fer,
-    to_unsigned_field_modulus, MONTGOMERY_R,
+    cond_subtract_3329_portable, ct_cswap_u64, ct_eq_slice, ct_is_all_zero_slice, ct_mask_u32,
+    ct_mask_u64, ct_select_u64, montgomery_multiply_fe_by_fer, to_unsigned_field_modulus,
+    MONTGOMERY_R,
 };
 use vericore::gpu_alloc::{
     checked_align_up, is_on_same_page, page_index, run_stress_campaign, ResourceKind, SubAllocator,
@@ -60,6 +60,8 @@ fn json_escape(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
             c if (c as u32) < 0x20 => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
@@ -150,10 +152,7 @@ static WASM_FFI_ROOTS: (
 /// `"command\narg1\narg2..."` -> UTF-8 JSON string.
 #[must_use]
 pub fn invoke_command(raw_input: &str) -> String {
-    let lines: Vec<&str> = raw_input
-        .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .collect();
+    let lines: Vec<&str> = raw_input.split('\n').collect();
     let cmd = lines.first().copied().unwrap_or("").trim();
     let args = if lines.len() > 1 { &lines[1..] } else { &[] };
 
@@ -668,17 +667,17 @@ fn handle_crypto(args: &[&str]) -> Result<String, String> {
 
     let s_bytes = secret.as_bytes();
     let c_bytes = candidate.as_bytes();
-    let max_len = s_bytes.len().max(c_bytes.len());
-    let min_len = s_bytes.len().min(c_bytes.len());
+    let secret_len = s_bytes.len();
+    let cand_len = c_bytes.len();
 
     // Naive comparison: early-exit on length mismatch or first differing byte
     let mut naive_bytes_inspected = 0usize;
     let mut naive_stop_index: Option<usize> = None;
-    let naive_equal = if s_bytes.len() != c_bytes.len() {
+    let naive_equal = if secret_len != cand_len {
         false
     } else {
         let mut eq = true;
-        for i in 0..min_len {
+        for i in 0..secret_len {
             naive_bytes_inspected += 1;
             if s_bytes[i] != c_bytes[i] {
                 eq = false;
@@ -688,22 +687,11 @@ fn handle_crypto(args: &[&str]) -> Result<String, String> {
         }
         eq
     };
-    let naive_timing_leak = !naive_equal && naive_bytes_inspected < max_len.max(1);
+    let naive_timing_leak = !naive_equal;
 
-    // VeriCore constant-time comparison: branchless XOR fold across 100% of bytes
-    let mut xor_fold = Vec::with_capacity(max_len);
-    for i in 0..max_len {
-        let sb = if i < s_bytes.len() { s_bytes[i] } else { 0 };
-        let cb = if i < c_bytes.len() { c_bytes[i] } else { 0 };
-        let out_of_range = u8::from(i >= min_len);
-        // If one string ended earlier, fold 0xFF via constant-time select so padded zeros cannot collide
-        let diff = ct_select_u8(sb ^ cb, 0xFF, out_of_range);
-        xor_fold.push(diff);
-    }
-    let xor_all_zero = ct_is_all_zero_slice(&xor_fold);
-    let len_diff = (s_bytes.len() ^ c_bytes.len()) as u64;
-    let len_eq = ct_is_all_zero_u64(len_diff);
-    let ct_equal = (xor_all_zero & len_eq) == 1;
+    // VeriCore constant-time comparison: always folds all `secret.len()` stored secret bytes
+    // plus a constant-time length-equality mask without a length-sweep knee.
+    let ct_equal = ct_eq_slice(s_bytes, c_bytes) == 1;
     let secret_is_all_zero = ct_is_all_zero_slice(s_bytes) == 1;
     let candidate_is_all_zero = ct_is_all_zero_slice(c_bytes) == 1;
 
@@ -717,39 +705,37 @@ fn handle_crypto(args: &[&str]) -> Result<String, String> {
         None => "null".to_string(),
     };
 
-    let naive_summary = if s_bytes.len() != c_bytes.len() {
+    let naive_summary = if secret_len != cand_len {
         format!(
-            "Exited after 0/{max_len} byte comparisons because lengths differ ({} vs {} bytes), leaking exact secret length via latency.",
-            s_bytes.len(),
-            c_bytes.len()
+            "Exited after 0/{secret_len} secret-byte comparisons because lengths differ ({secret_len} vs {cand_len} bytes), leaking exact secret length via latency."
         )
     } else if let Some(stop_idx) = naive_stop_index {
         format!(
-            "Halted early at byte index {stop_idx} after inspecting {naive_bytes_inspected}/{max_len} bytes, leaking matching prefix length ({stop_idx} bytes) through response timing."
+            "Halted early at byte index {stop_idx} after inspecting {naive_bytes_inspected}/{secret_len} secret bytes, leaking matching prefix length ({stop_idx} bytes) through response timing."
         )
     } else {
         format!(
-            "Matched all {naive_bytes_inspected}/{max_len} bytes, though early-return branches remain vulnerable on mismatched probes."
+            "Matched all {naive_bytes_inspected}/{secret_len} secret bytes, though early-return branches remain vulnerable on mismatched probes."
         )
     };
 
     let verified_summary = format!(
-        "ct_is_all_zero_slice folded all {max_len}/{max_len} XOR bytes plus constant-time length mask (equal = {ct_equal}, secret_all_zero = {secret_is_all_zero}); ML-KEM barrett_reduce(32000) = {wrapping_barrett} (checked i16 = {checked_barrett:?})."
+        "ct_eq_slice folded all {secret_len}/{secret_len} secret bytes plus constant-time length mask ({secret_len} vs {cand_len} B, equal = {ct_equal}, secret_all_zero = {secret_is_all_zero}); ML-KEM barrett_reduce(32000) = {wrapping_barrett} (checked i16 = {checked_barrett:?})."
     );
 
     Ok(format!(
         "{{\"ok\":true,\"command\":\"crypto\",\"secretLength\":{},\"candidateLength\":{},\"totalBytes\":{},\"naive\":{{\"equal\":{},\"bytesInspected\":{},\"stopByteIndex\":{},\"timingLeak\":{},\"summary\":\"{}\"}},\"verified\":{{\"equal\":{},\"bytesInspected\":{},\"xorDiffAllZero\":{},\"secretIsAllZero\":{},\"candidateIsAllZero\":{},\"mlKemBarrett32000\":{},\"timingLeakFree\":true,\"summary\":\"{}\"}}}}",
-        s_bytes.len(),
-        c_bytes.len(),
-        max_len,
+        secret_len,
+        cand_len,
+        secret_len,
         naive_equal,
         naive_bytes_inspected,
         stop_idx_json,
         naive_timing_leak,
         json_escape(&naive_summary),
         ct_equal,
-        max_len,
-        xor_all_zero == 1,
+        secret_len,
+        ct_equal,
         secret_is_all_zero,
         candidate_is_all_zero,
         wrapping_barrett,
@@ -803,9 +789,9 @@ fn parse_gpu_specs(raw: &str) -> Result<Vec<GpuReqSpec>, String> {
         } else {
             256
         };
-        if align == 0 || !align.is_power_of_two() {
+        if align == 0 || !align.is_power_of_two() || align > (1u64 << 24) {
             return Err(format!(
-                "Alignment {align} in '{token}' must be a non-zero power of two."
+                "Alignment {align} in '{token}' must be a power of two between 1 and 16777216 bytes."
             ));
         }
         specs.push(GpuReqSpec { kind, size, align });
@@ -833,9 +819,9 @@ fn handle_gpu_alloc(args: &[&str]) -> Result<String, String> {
     let granularity: u64 = gran_str
         .parse()
         .map_err(|_| format!("Invalid granularity '{gran_str}'. Expected 1024, 4096, or 65536."))?;
-    if granularity == 0 || !granularity.is_power_of_two() {
+    if granularity == 0 || !granularity.is_power_of_two() || granularity > (1u64 << 20) {
         return Err(format!(
-            "Granularity {granularity} must be a non-zero power of two (e.g. 1024, 4096, or 65536)."
+            "Granularity {granularity} must be a power of two between 1 and 1048576 bytes (e.g. 1024, 4096, or 65536)."
         ));
     }
 
@@ -852,8 +838,22 @@ fn handle_gpu_alloc(args: &[&str]) -> Result<String, String> {
         .unwrap_or("linear:2048,optimal:2048,linear:4096,optimal:8192");
     let specs = parse_gpu_specs(spec_str)?;
 
-    let total_requested: u64 = specs.iter().map(|s| s.size + granularity + s.align).sum();
-    let arena_capacity = (total_requested * 2).max(1024 * 1024).next_power_of_two();
+    let total_requested = specs
+        .iter()
+        .try_fold(0u64, |acc, s| {
+            s.size
+                .checked_add(granularity)
+                .and_then(|v| v.checked_add(s.align))
+                .and_then(|v| acc.checked_add(v))
+        })
+        .ok_or_else(|| "Requested allocation sizes overflowed 64-bit arena bounds.".to_string())?;
+    let arena_capacity = total_requested
+        .checked_mul(2)
+        .map(|v| v.max(1024 * 1024))
+        .and_then(u64::checked_next_power_of_two)
+        .ok_or_else(|| {
+            "Requested arena capacity overflowed 64-bit power-of-two bounds.".to_string()
+        })?;
 
     // 1. Naive bump/byte-alignment simulation ignoring bufferImageGranularity
     let mut naive_cursor = 0u64;
@@ -866,14 +866,15 @@ fn handle_gpu_alloc(args: &[&str]) -> Result<String, String> {
             .map_err(|e| format!("Naive alignment error: {e:?}"))?;
         let start_page = page_index(off, granularity);
         let end_page = page_index(off + sp.size - 1, granularity);
-        let mut conflict = false;
-        if let Some(&(prev_kind, prev_off, prev_size, _, _, _)) = naive_placements.last() {
-            if prev_kind.conflicts_with(sp.kind)
-                && is_on_same_page(prev_off, prev_size, off, granularity).unwrap_or(false)
-            {
-                conflict = true;
-                naive_conflicts += 1;
-            }
+        let conflict = naive_placements
+            .iter()
+            .any(|&(pk, po, ps, p_spg, p_epg, _)| {
+                pk.conflicts_with(sp.kind)
+                    && (p_spg <= end_page && start_page <= p_epg
+                        || is_on_same_page(po, ps, off, granularity).unwrap_or(false))
+            });
+        if conflict {
+            naive_conflicts += 1;
         }
         naive_placements.push((sp.kind, off, sp.size, start_page, end_page, conflict));
         naive_cursor = off + sp.size;
@@ -895,14 +896,13 @@ fn handle_gpu_alloc(args: &[&str]) -> Result<String, String> {
             .map_err(|e| format!("SubAllocator alloc failed: {e:?}"))?;
         let start_page = page_index(alloc.offset, granularity);
         let end_page = page_index(alloc.offset + alloc.size - 1, granularity);
-        let mut hw_conflict = false;
-        if let Some(&(prev_kind, prev_off, prev_size, _, _, _)) = verified_placements.last() {
-            if prev_kind.conflicts_with(sp.kind)
-                && is_on_same_page(prev_off, prev_size, alloc.offset, granularity).unwrap_or(false)
-            {
-                hw_conflict = true;
-                verified_hw_conflicts += 1;
-            }
+        let hw_conflict = verified_placements
+            .iter()
+            .any(|&(pk, _, _, p_spg, p_epg, _)| {
+                pk.conflicts_with(sp.kind) && p_spg <= end_page && start_page <= p_epg
+            });
+        if hw_conflict {
+            verified_hw_conflicts += 1;
         }
         handles.push(alloc.handle);
         verified_placements.push((
@@ -1107,26 +1107,29 @@ fn handle_virtio(args: &[&str]) -> Result<String, String> {
     let mut naive_oob_index: Option<usize> = None;
     let mut naive_infinite_loop = false;
     let mut naive_cur = usize::from(head_idx);
+    let mut last_had_next = false;
 
     for _ in 0..max_sim_hops {
         if naive_cur >= queue_size {
             naive_oob_index = Some(naive_cur);
+            last_had_next = false;
             break;
         }
         naive_visited_order.push(naive_cur);
         let d = table[naive_cur];
         if !d.flags.next {
+            last_had_next = false;
             break;
         }
+        last_had_next = true;
         naive_cur = usize::from(d.next);
     }
-    if naive_oob_index.is_none()
-        && naive_visited_order.len() == max_sim_hops
-        && table
-            .get(naive_cur)
-            .is_some_and(|d| d.flags.next || naive_visited_order.len() == max_sim_hops)
-    {
-        naive_infinite_loop = true;
+    if naive_oob_index.is_none() && last_had_next {
+        if naive_cur >= queue_size {
+            naive_oob_index = Some(naive_cur);
+        } else {
+            naive_infinite_loop = true;
+        }
     }
 
     // 2. VeriCore VirtQueueRing power-of-two check + walk_descriptor_chain + DMA check
@@ -1853,12 +1856,12 @@ fn handle_automata(args: &[&str]) -> Result<String, String> {
     let seed_u64 = parse_u64_flexible(seed_str)?;
     let steps: usize = steps_str
         .parse()
-        .map_err(|_| format!("Invalid steps '{steps_str}'. Expected 1..24."))?;
-    if !(1..=24).contains(&steps) {
-        return Err("steps must be between 1 and 24.".into());
+        .map_err(|_| format!("Invalid steps '{steps_str}'. Expected 0..64."))?;
+    if steps > 64 {
+        return Err("steps must be between 0 and 64.".into());
     }
 
-    let effective_word = if seed_u64 == 0 { 1u64 << 32 } else { seed_u64 };
+    let effective_word = seed_u64;
     let irr_audit = audit_elementary_ring_landauer(RULE_30, 10, DEFAULT_TEMPERATURE_K);
 
     match mode {
@@ -1873,8 +1876,9 @@ fn handle_automata(args: &[&str]) -> Result<String, String> {
                 rows.push(bitrow_to_ascii_64(&curr));
             }
 
-            let cone_bg = BitRow::deterministic_chaotic(128, effective_word);
-            let cone = perturbation_cone(RULE_30, &cone_bg, 64, steps, 1);
+            let cone_ring_cells = (2 * steps + 64).max(128).div_ceil(64) * 64;
+            let cone_bg = BitRow::deterministic_chaotic(cone_ring_cells, effective_word);
+            let cone = perturbation_cone(RULE_30, &cone_bg, cone_ring_cells / 2, steps, 1);
 
             let rows_json = rows
                 .iter()
@@ -1974,6 +1978,7 @@ fn handle_automata(args: &[&str]) -> Result<String, String> {
 enum RichGate {
     Basis(Gate),
     H(u8),
+    Y(u8),
     Z(u8),
 }
 
@@ -1981,13 +1986,13 @@ impl RichGate {
     fn wire_mask(self) -> u64 {
         match self {
             Self::Basis(g) => wires_mask(g),
-            Self::H(w) | Self::Z(w) => 1u64 << w,
+            Self::H(w) | Self::Y(w) | Self::Z(w) => 1u64 << w,
         }
     }
 
     fn unrolled_1q2q_cost(self) -> usize {
         match self {
-            Self::Basis(Gate::X(_) | Gate::Cx(_, _)) | Self::H(_) | Self::Z(_) => 1,
+            Self::Basis(Gate::X(_) | Gate::Cx(_, _)) | Self::H(_) | Self::Y(_) | Self::Z(_) => 1,
             Self::Basis(Gate::Swap(_, _)) => 3,
             Self::Basis(Gate::Ccx(_, _, _)) => 15,
             Self::Basis(Gate::Cswap(c, a, b)) => {
@@ -2013,9 +2018,131 @@ impl RichGate {
             Self::Basis(Gate::Ccx(c1, c2, t)) => format!("CCX:{c1}:{c2}:{t}"),
             Self::Basis(Gate::Cswap(c, a, b)) => format!("CSWAP:{c}:{a}:{b}"),
             Self::H(w) => format!("H:{w}"),
+            Self::Y(w) => format!("Y:{w}"),
             Self::Z(w) => format!("Z:{w}"),
         }
     }
+}
+
+fn eval_rich_ket_8q(gates: &[RichGate], init_ket: usize) -> ([(i128, i128); 256], u32) {
+    let mut psi = [(0i128, 0i128); 256];
+    psi[init_ket] = (1, 0);
+    let mut h_count = 0u32;
+
+    for &rg in gates {
+        match rg {
+            RichGate::Basis(Gate::X(t)) => {
+                let bit = 1usize << t;
+                for s in 0..256 {
+                    if (s & bit) == 0 {
+                        psi.swap(s, s | bit);
+                    }
+                }
+            }
+            RichGate::Y(t) => {
+                let bit = 1usize << t;
+                for s in 0..256 {
+                    if (s & bit) == 0 {
+                        let a0 = psi[s];
+                        let a1 = psi[s | bit];
+                        psi[s] = (a1.1, -a1.0);
+                        psi[s | bit] = (-a0.1, a0.0);
+                    }
+                }
+            }
+            RichGate::Z(t) => {
+                let bit = 1usize << t;
+                for (s, amp) in psi.iter_mut().enumerate() {
+                    if (s & bit) != 0 {
+                        *amp = (-amp.0, -amp.1);
+                    }
+                }
+            }
+            RichGate::H(t) => {
+                h_count += 1;
+                let bit = 1usize << t;
+                for s in 0..256 {
+                    if (s & bit) == 0 {
+                        let u = psi[s];
+                        let v = psi[s | bit];
+                        psi[s] = (u.0 + v.0, u.1 + v.1);
+                        psi[s | bit] = (u.0 - v.0, u.1 - v.1);
+                    }
+                }
+            }
+            RichGate::Basis(Gate::Cx(c, t)) => {
+                let c_bit = 1usize << c;
+                let t_bit = 1usize << t;
+                for s in 0..256 {
+                    if (s & c_bit) != 0 && (s & t_bit) == 0 {
+                        psi.swap(s, s | t_bit);
+                    }
+                }
+            }
+            RichGate::Basis(Gate::Swap(a, b)) => {
+                let a_bit = 1usize << a;
+                let b_bit = 1usize << b;
+                for s in 0..256 {
+                    if (s & a_bit) == 0 && (s & b_bit) != 0 {
+                        psi.swap(s, (s | a_bit) & !b_bit);
+                    }
+                }
+            }
+            RichGate::Basis(Gate::Ccx(c1, c2, t)) => {
+                let c1_bit = 1usize << c1;
+                let c2_bit = 1usize << c2;
+                let t_bit = 1usize << t;
+                for s in 0..256 {
+                    if (s & c1_bit) != 0 && (s & c2_bit) != 0 && (s & t_bit) == 0 {
+                        psi.swap(s, s | t_bit);
+                    }
+                }
+            }
+            RichGate::Basis(Gate::Cswap(c, a, b)) => {
+                let c_bit = 1usize << c;
+                let a_bit = 1usize << a;
+                let b_bit = 1usize << b;
+                for s in 0..256 {
+                    if (s & c_bit) != 0 && (s & a_bit) == 0 && (s & b_bit) != 0 {
+                        psi.swap(s, (s | a_bit) & !b_bit);
+                    }
+                }
+            }
+        }
+    }
+
+    (psi, h_count)
+}
+
+/// Exact 8-qubit (`256 x 256`) quantum unitary equivalence check over dyadic Gaussian integers
+/// `Z[i, 1/sqrt(2)]` across all 256 computational-basis kets, with zero floating-point rounding.
+fn rich_circuits_unitary_equivalent_8q(a: &[RichGate], b: &[RichGate]) -> bool {
+    let ha_total = a.iter().filter(|g| matches!(g, RichGate::H(_))).count();
+    let hb_total = b.iter().filter(|g| matches!(g, RichGate::H(_))).count();
+    if (ha_total + hb_total) % 2 != 0 {
+        return false;
+    }
+
+    for ket in 0..256usize {
+        let (psi_a, ha) = eval_rich_ket_8q(a, ket);
+        let (psi_b, hb) = eval_rich_ket_8q(b, ket);
+        if ha >= hb {
+            let scale = 1i128 << ((ha - hb) / 2);
+            for idx in 0..256 {
+                if psi_a[idx] != (psi_b[idx].0 * scale, psi_b[idx].1 * scale) {
+                    return false;
+                }
+            }
+        } else {
+            let scale = 1i128 << ((hb - ha) / 2);
+            for idx in 0..256 {
+                if (psi_a[idx].0 * scale, psi_a[idx].1 * scale) != psi_b[idx] {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 fn parse_wire_u8(raw: &str, token: &str) -> Result<u8, String> {
@@ -2051,6 +2178,12 @@ fn parse_rich_gates(raw: &str) -> Result<Vec<RichGate>, String> {
                     return Err(format!("Gate '{trimmed}' expects 1 wire (e.g. 'H:0')."));
                 }
                 RichGate::H(parse_wire_u8(parts[1], trimmed)?)
+            }
+            "Y" => {
+                if parts.len() != 2 {
+                    return Err(format!("Gate '{trimmed}' expects 1 wire (e.g. 'Y:0')."));
+                }
+                RichGate::Y(parse_wire_u8(parts[1], trimmed)?)
             }
             "Z" => {
                 if parts.len() != 2 {
@@ -2124,7 +2257,7 @@ fn parse_rich_gates(raw: &str) -> Result<Vec<RichGate>, String> {
             }
             other => {
                 return Err(format!(
-                    "Unsupported gate '{other}' in '{trimmed}'. Supported: H, Z, X, CX, SWAP, CCX, CSWAP."
+                    "Unsupported gate '{other}' in '{trimmed}'. Supported: H, X, Y, Z, CX, SWAP, CCX, CSWAP."
                 ))
             }
         };
@@ -2194,9 +2327,9 @@ fn optimize_rich_circuit(gates: &[RichGate]) -> Result<(Vec<RichGate>, usize), S
                 j -= 1;
                 let prev = next[j];
                 let same_self_inv = match (prev, g) {
-                    (RichGate::H(w1), RichGate::H(w2)) | (RichGate::Z(w1), RichGate::Z(w2)) => {
-                        w1 == w2
-                    }
+                    (RichGate::H(w1), RichGate::H(w2))
+                    | (RichGate::Y(w1), RichGate::Y(w2))
+                    | (RichGate::Z(w1), RichGate::Z(w2)) => w1 == w2,
                     (RichGate::Basis(b1), RichGate::Basis(b2)) => b1.canonical() == b2.canonical(),
                     _ => false,
                 };
@@ -2215,6 +2348,10 @@ fn optimize_rich_circuit(gates: &[RichGate]) -> Result<(Vec<RichGate>, usize), S
         if current.len() == before_len {
             break;
         }
+    }
+
+    if !rich_circuits_unitary_equivalent_8q(gates, &current) {
+        return Err("Exact 8-qubit 256x256 unitary equivalence check failed.".into());
     }
 
     Ok((current, basis_segments_verified))
@@ -2427,5 +2564,111 @@ mod tests {
             assert!(!sample.contains('\u{2014}'), "em-dash forbidden");
             assert!(!sample.contains('\u{2013}'), "en-dash forbidden");
         }
+    }
+
+    #[test]
+    fn fuzz_adversarial_inputs_utf8_control_bytes_and_domain_edge_cases() {
+        // 1. Crypto unequal lengths, last-byte mismatch, control chars (\r, \t, \0), quotes, backslashes, UTF-8
+        let c_short = invoke_command("crypto\nabcd\nab");
+        assert!(c_short.contains("\"ok\":true"), "got: {c_short}");
+        assert!(c_short.contains("\"secretLength\":4,\"candidateLength\":2,\"totalBytes\":4"));
+        assert!(c_short.contains("\"naive\":{\"equal\":false,\"bytesInspected\":0"));
+        assert!(c_short.contains("\"verified\":{\"equal\":false,\"bytesInspected\":4"));
+
+        let c_long = invoke_command("crypto\nabcd\nabcdef");
+        assert!(c_long.contains("\"ok\":true"), "got: {c_long}");
+        assert!(c_long.contains("\"secretLength\":4,\"candidateLength\":6,\"totalBytes\":4"));
+        assert!(c_long.contains("\"naive\":{\"equal\":false,\"bytesInspected\":0"));
+        assert!(c_long.contains("\"verified\":{\"equal\":false,\"bytesInspected\":4"));
+
+        let c_last_byte = invoke_command("crypto\nabcd\nabcX");
+        assert!(c_last_byte.contains("\"equal\":false"));
+        assert!(c_last_byte.contains("\"stopByteIndex\":3"));
+        assert!(c_last_byte.contains("\"timingLeak\":true"));
+
+        // Trailing \r must NOT be stripped from secret or candidate
+        let c_cr_mismatch = invoke_command("crypto\nabc\r\nabc");
+        assert!(c_cr_mismatch.contains("\"secretLength\":4,\"candidateLength\":3"));
+        assert!(c_cr_mismatch.contains("\"verified\":{\"equal\":false"));
+
+        let tricky = "sarma 🥟 \"quote\" \\slash\\ \t\r\x00\x1f\u{2028}\u{2029}";
+        let c_utf8 = invoke_command(&format!("crypto\n{tricky}\n{tricky}"));
+        assert!(c_utf8.contains("\"ok\":true"), "got: {c_utf8}");
+        assert!(c_utf8.contains("\"verified\":{\"equal\":true"));
+
+        // Unknown command with quotes/backslashes/control chars produces escaped error JSON
+        let bad_escaped = invoke_command(&format!("bad_{tricky}"));
+        assert!(bad_escaped.contains("\"ok\":false"));
+        assert!(!bad_escaped.contains('\x00'));
+        assert!(!bad_escaped.contains('\u{2028}'));
+        assert!(!bad_escaped.contains('\u{2029}'));
+
+        // 2. GPU allocator overflow attacks, size == 0, and hole-reuse conflict with guard=0
+        let gpu_zero = invoke_command("gpu_alloc\n4096\n1\nlinear:0");
+        assert!(gpu_zero.contains("\"ok\":false"));
+        let gpu_huge_align = invoke_command("gpu_alloc\n4096\n1\nlinear:1024:4611686018427387904");
+        assert!(gpu_huge_align.contains("\"ok\":false"));
+        let gpu_huge_gran = invoke_command("gpu_alloc\n9223372036854775808\n1\nlinear:1024");
+        assert!(gpu_huge_gran.contains("\"ok\":false"));
+        let gpu_hole_conflict =
+            invoke_command("gpu_alloc\n4096\n0\nlinear:100:16,optimal:100:4096,optimal:100:16");
+        assert!(
+            gpu_hole_conflict.contains("\"ok\":true"),
+            "got: {gpu_hole_conflict}"
+        );
+        assert!(gpu_hole_conflict.contains("\"verified\":{\"pageConflicts\":1"));
+
+        // 3. Probability edge cases: P(A)=0/1, den=0, P(A)>1, P(A)<0, 20-digit ints, malformed signs
+        let prob_pa_zero = invoke_command("prob\n0/1\n1/2\n0/1");
+        assert!(prob_pa_zero.contains("\"ok\":true"), "got: {prob_pa_zero}");
+        assert!(prob_pa_zero.contains("\"coherent\":true"));
+        assert!(prob_pa_zero.contains("\"candidateConditional\":\"[0, 1]\""));
+
+        assert!(invoke_command("prob\n1/0\n1/2\n1/4").contains("\"ok\":false"));
+        assert!(invoke_command("prob\n5/3\n1/2\n1/4").contains("\"ok\":false"));
+        assert!(invoke_command("prob\n-1/3\n1/2\n0").contains("\"ok\":false"));
+        assert!(invoke_command("prob\n--0.5\n0.5\n0.25").contains("\"ok\":false"));
+        // Huge 20-digit coprime denominators cleanly return overflow error instead of panicking
+        let prob_20d = invoke_command(
+            "prob\n12345678901234567890/98765432109876543211\n23456789012345678901/98765432109876543213\n1/9",
+        );
+        assert!(prob_20d.contains("\"ok\":false"));
+
+        // 4. Automata seed=0, steps=0, and steps=64
+        let auto_zero_seed = invoke_command("automata\nrule30\n0\n4");
+        assert!(auto_zero_seed.contains("\"seedHex\":\"0x0000000000000000\""));
+        let auto_steps_0 = invoke_command("automata\nreversible\n0x517cc1b727220a95\n0");
+        assert!(auto_steps_0.contains("\"roundTripHammingError\":0"));
+        let auto_steps_64 = invoke_command("automata\nreversible\n0x517cc1b727220a95\n64");
+        assert!(auto_steps_64.contains("\"roundTripHammingError\":0"));
+
+        // 5. Quantum circuit overlapping vs disjoint wires, CCX/CSWAP symmetry, and Pauli Y
+        let circ_overlap = invoke_command("circuit\nCCX:0:1:2,H:0,CCX:0:1:2");
+        assert!(
+            circ_overlap.contains("\"optimizedGateCount\":3"),
+            "got: {circ_overlap}"
+        );
+
+        let circ_disjoint = invoke_command("circuit\nCCX:0:1:2,H:3,CCX:0:1:2");
+        assert!(
+            circ_disjoint.contains("\"optimizedGateCount\":1"),
+            "got: {circ_disjoint}"
+        );
+        assert!(circ_disjoint.contains("\"optimizedGates\":[\"H:3\"]"));
+
+        let circ_ccx_sym = invoke_command("circuit\nCCX:0:1:2,CCX:1:0:2");
+        assert!(circ_ccx_sym.contains("\"optimizedGateCount\":0"));
+
+        let circ_ccx_asym = invoke_command("circuit\nCCX:0:1:2,CCX:0:2:1");
+        assert!(circ_ccx_asym.contains("\"optimizedGateCount\":2"));
+
+        let circ_cswap_sym = invoke_command("circuit\nCSWAP:0:1:2,CSWAP:0:2:1");
+        assert!(circ_cswap_sym.contains("\"optimizedGateCount\":0"));
+
+        let circ_cswap_asym = invoke_command("circuit\nCSWAP:0:1:2,CSWAP:1:0:2");
+        assert!(circ_cswap_asym.contains("\"optimizedGateCount\":2"));
+
+        let circ_pauli_y = invoke_command("circuit\nY:2,X:5,Y:2");
+        assert!(circ_pauli_y.contains("\"optimizedGates\":[\"X:5\"]"));
     }
 }

@@ -7,7 +7,7 @@ scaled-integer lattices with local spacing `step = ulp(B)`. Whenever a large bac
 `B = k · step` (such as Earth's `288 K` mean surface temperature or the `2.725 K` Cosmic
 Microwave Background) receives a physical increment `delta` smaller than half a grid spacing
 (`2 · |delta| < step`), IEEE-754 round-to-nearest-even (`roundStep`) maps `B + delta` straight
-back to `B`—erasing 100% of the physical forcing on *every* timestep regardless of how many
+back to `B`, erasing 100% of the physical forcing on *every* timestep regardless of how many
 billions of ticks elapse. Splitting state into `(base, delta)` ("shifted perturbation" /
 reference-frame splitting) restores exact unit-tick sensitivity, while mixed-precision iterative
 defect correction contracts outer integer-scaled residuals geometrically `|r_k| · q^k ≤ |r_0| · p^k`
@@ -70,7 +70,7 @@ theorem ediv_emod_decomp (step q r : Int) (hR0 : 0 ≤ r) (hRLt : r < step) :
 
 /-- **Exact Stagnation Deadzone Theorem** (grid-multiple form):
 If `0 < step`, `B = k * step`, and `2 * |delta| < step`, then `roundStep step (k * step + delta)`
-returns `k * step` identically—erasing 100% of `delta`. -/
+returns `k * step` identically, erasing 100% of `delta`. -/
 theorem stagnation_deadzone
     (step k delta : Int) (hStep : 0 < step) (hSmall : 2 * absInt delta < step) :
     roundStep step (k * step + delta) = k * step := by

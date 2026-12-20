@@ -271,7 +271,7 @@
           ]
         },
         { key: "seed", label: "64-bit initial seed", type: "text" },
-        { key: "steps", label: "Steps (1..24)", type: "text" }
+        { key: "steps", label: "Steps (0..64)", type: "text" }
       ],
       failingPreset: {
         mode: "rule30",
@@ -770,21 +770,23 @@
 
     switch (data.command) {
       case "crypto": {
+        const hasLeak = !data.naive.equal || data.naive.timingLeak;
         setTag(
           els.naiveTag,
           els.naiveCard,
-          data.naive.timingLeak ? "Early-return timing leak" : "Matched (branching loop)",
-          data.naive.timingLeak ? "red" : "amber"
+          hasLeak ? "Early-return timing leak" : "Matched (branching loop)",
+          hasLeak ? "red" : "amber"
         );
         setTag(els.checkedTag, els.checkedCard, "Full-length branchless fold", "teal");
         renderKvGrid(els.naiveMetrics, [
-          ["Bytes inspected", `${data.naive.bytesInspected} / ${data.totalBytes}`],
+          ["Secret bytes read", `${data.naive.bytesInspected} / ${data.totalBytes}`],
           ["Stopped at byte", data.naive.stopByteIndex === null ? "none" : `index ${data.naive.stopByteIndex}`],
+          ["Candidate length", `${data.candidateLength} B`],
           ["Equal result", data.naive.equal ? "true" : "false"]
         ]);
         renderKvGrid(els.checkedMetrics, [
-          ["Bytes folded", `${data.verified.bytesInspected} / ${data.totalBytes}`],
-          ["XOR fold zero", data.verified.xorDiffAllZero ? "true (1)" : "false (0)"],
+          ["Secret bytes folded", `${data.verified.bytesInspected} / ${data.totalBytes}`],
+          ["Equal result", data.verified.equal ? "true (1)" : "false (0)"],
           ["Secret all zero", data.verified.secretIsAllZero ? "true" : "false"],
           ["Barrett(32000)", `${data.verified.mlKemBarrett32000} (mod 3329)`]
         ]);
@@ -815,7 +817,12 @@
         renderKvGrid(els.checkedMetrics, [
           ["Page conflicts", data.verified.pageConflicts],
           ["Heap invariants", data.verified.invariantsOk ? "valid" : "violated"],
-          ["Drained free list", `${data.verified.coalescedFreeBlocks} block`],
+          [
+            "Drained free list",
+            data.verified.coalescedFreeBlocks === 1
+              ? "1 block"
+              : `${data.verified.coalescedFreeBlocks} blocks`
+          ],
           ["Recovered bytes", `${data.verified.coalescedFreeBytes} B`]
         ]);
         break;
@@ -972,7 +979,7 @@
           ["Remaining gates", data.optimizedGateCount],
           ["Unrolled 1q/2q count", data.verifiedUnrolled1q2qGates],
           ["1q/2q gates saved", data.unrolledGatesSaved],
-          ["256-state truth table", "exact match"]
+          ["8-qubit 256x256 unitary", data.verified.truthTable256Verified ? "exact match" : "mismatch"]
         ]);
         break;
       }

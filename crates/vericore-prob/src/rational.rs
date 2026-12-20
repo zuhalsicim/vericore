@@ -121,8 +121,13 @@ impl Rational {
             return Self::new(n, d);
         }
         if let Some((whole, frac)) = trimmed.split_once('.') {
-            let neg = whole.starts_with('-');
-            let whole_abs = whole.trim_start_matches(['-', '+']);
+            let (neg, whole_abs) = if let Some(rest) = whole.strip_prefix('-') {
+                (true, rest)
+            } else if let Some(rest) = whole.strip_prefix('+') {
+                (false, rest)
+            } else {
+                (false, whole)
+            };
             if frac.is_empty()
                 || !frac.bytes().all(|b| b.is_ascii_digit())
                 || (!whole_abs.is_empty() && !whole_abs.bytes().all(|b| b.is_ascii_digit()))
@@ -477,5 +482,28 @@ mod tests {
         assert!(ProbInterval::new(hi, lo).is_err());
         assert!(ProbInterval::new(Rational::new(-1, 10).expect("-1/10"), hi).is_err());
         assert!(ProbInterval::new(lo, Rational::new(11, 10).expect("11/10")).is_err());
+    }
+
+    #[test]
+    fn rational_edge_cases_i128_min_zero_den_20_digits_and_malformed_signs() {
+        assert_eq!(Rational::new(1, 0), Err(ArithError::ZeroDenominator));
+        assert_eq!(Rational::new(0, -99), Ok(Rational::ZERO));
+        assert_eq!(Rational::new(-15, 25), Rational::new(-3, 5));
+        assert_eq!(Rational::new(15, -25), Rational::new(-3, 5));
+        assert_eq!(Rational::new(1, i128::MIN), Err(ArithError::Overflow));
+        assert_eq!(Rational::new(i128::MIN, -1), Err(ArithError::Overflow));
+        assert!(Rational::new(i128::MIN, 2).is_ok());
+
+        let big_a = Rational::parse("12345678901234567890/98765432109876543210").expect("20-digit");
+        assert_eq!(
+            big_a,
+            Rational::new(1_234_567_890_123_456_789, 9_876_543_210_987_654_321).unwrap()
+        );
+
+        assert!(Rational::parse("--0.5").is_err());
+        assert!(Rational::parse("-+0.5").is_err());
+        assert!(Rational::parse("++0.5").is_err());
+        assert!(Rational::parse(".").is_err());
+        assert!(Rational::parse("1/0").is_err());
     }
 }

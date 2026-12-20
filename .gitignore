@@ -3,3 +3,5 @@
 /web/dist/
 *.sarif
 *.cert.json
+__pycache__/
+*.py[cod]

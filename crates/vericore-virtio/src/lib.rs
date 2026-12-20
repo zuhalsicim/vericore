@@ -599,4 +599,36 @@ mod tests {
         assert!(rep.chains_rejected > 800);
         assert!(rep.dma_rejected > 600);
     }
+
+    #[test]
+    fn explicit_two_cycle_and_lasso_cycle_detection() {
+        let next_flag = DescFlags::from_raw(VRING_DESC_F_NEXT);
+        let end_flag = DescFlags::from_raw(0);
+
+        // 2-cycle: 0 -> 1 -> 0 inside an 8-descriptor ring
+        let mut two_cycle = [Descriptor {
+            addr: 0x1000,
+            len: 64,
+            flags: end_flag,
+            next: 0,
+        }; 8];
+        two_cycle[0].flags = next_flag;
+        two_cycle[0].next = 1;
+        two_cycle[1].flags = next_flag;
+        two_cycle[1].next = 0;
+        assert_eq!(
+            walk_descriptor_chain(&two_cycle, 0),
+            Err(ChainError::CycleDetected)
+        );
+
+        // Lasso cycle: 0 -> 1 -> 2 -> 1 inside an 8-descriptor ring
+        let mut lasso = two_cycle;
+        lasso[1].next = 2;
+        lasso[2].flags = next_flag;
+        lasso[2].next = 1;
+        assert_eq!(
+            walk_descriptor_chain(&lasso, 0),
+            Err(ChainError::CycleDetected)
+        );
+    }
 }

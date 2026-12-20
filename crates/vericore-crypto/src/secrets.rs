@@ -211,6 +211,30 @@ pub fn ct_is_all_zero_slice<T: CtZeroElement>(xs: &[T]) -> u8 {
     T::slice_is_all_zero(xs)
 }
 
+/// Constant-time byte-slice equality check returning `1` iff `secret == candidate`, and `0` otherwise.
+///
+/// Iterates across all `secret.len()` bytes regardless of prefix mismatches or `candidate.len()`,
+/// clamping `candidate` reads branchlessly and combining the byte-XOR fold with a constant-time
+/// length-equality mask so padded zeros or length sweeps cannot collide or leak `secret.len()`.
+#[must_use]
+pub fn ct_eq_slice(secret: &[u8], candidate: &[u8]) -> u8 {
+    let len_diff = (secret.len() ^ candidate.len()) as u64;
+    let len_eq = ct_is_all_zero_u64(len_diff);
+    let mut acc = 0u8;
+    if let Some(last_cand_idx) = candidate.len().checked_sub(1) {
+        for (i, &sb) in secret.iter().enumerate() {
+            let idx = black_box(i).min(black_box(last_cand_idx));
+            let cb = candidate[idx];
+            acc = black_box(acc | (sb ^ cb));
+        }
+    } else {
+        for &sb in secret {
+            acc = black_box(acc | sb);
+        }
+    }
+    ct_is_all_zero_u8(acc) & len_eq
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +362,21 @@ mod tests {
         assert_eq!(ct_is_all_zero_slice(&[0u64, 0x8000_0000_0000_0000, 0]), 0);
         assert_eq!(ct_is_all_zero_slice(&[0i16, i16::MIN, 0]), 0);
         assert_eq!(ct_is_all_zero_slice(&[0i16, 0, 0]), 1);
+    }
+
+    #[test]
+    fn ct_eq_slice_handles_unequal_lengths_zero_padding_and_control_bytes() {
+        assert_eq!(ct_eq_slice(b"", b""), 1);
+        assert_eq!(ct_eq_slice(b"abcd", b"abcd"), 1);
+        assert_eq!(ct_eq_slice(b"abcd", b"ab"), 0);
+        assert_eq!(ct_eq_slice(b"abcd", b"abcdef"), 0);
+        assert_eq!(ct_eq_slice(b"abcd", b""), 0);
+        assert_eq!(ct_eq_slice(b"", b"ab"), 0);
+        assert_eq!(ct_eq_slice(b"aaaa", b"aa"), 0);
+        assert_eq!(ct_eq_slice(b"\0\0\0\0", b"\0\0"), 0);
+        assert_eq!(ct_eq_slice(b"abc\r", b"abc"), 0);
+        assert_eq!(ct_eq_slice(b"abc\r", b"abc\r"), 1);
+        assert_eq!(ct_eq_slice("sarma 🥟".as_bytes(), "sarma 🥟".as_bytes()), 1);
+        assert_eq!(ct_eq_slice("sarma 🥟".as_bytes(), "sarma ".as_bytes()), 0);
     }
 }

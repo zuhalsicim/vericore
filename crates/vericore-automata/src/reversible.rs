@@ -681,5 +681,18 @@ mod tests {
                 );
             }
         }
+
+        // Verify 0-step and >64-step bijection on a 64-cell ring
+        let init_64 = SecondOrderAutomaton::new(
+            RULE_30,
+            BitRow::from_u64_ring(0x8000_0000_0000_0001, 64),
+            BitRow::structured_low_entropy(64),
+        );
+        for steps in [0usize, 1, 64, 65, 200] {
+            let mut ca64 = init_64.clone();
+            ca64.evolve_forward(steps);
+            ca64.evolve_backward(steps);
+            assert_eq!(ca64.phase_space_hamming_distance(&init_64), 0);
+        }
     }
 }

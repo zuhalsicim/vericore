@@ -785,4 +785,97 @@ mod tests {
         assert_eq!(summary.final_free_blocks, 1);
         assert_eq!(summary.final_free_bytes, 4 * 1024 * 1024);
     }
+
+    #[test]
+    fn align_up_overflow_zero_size_and_three_way_neighbor_coalescing() {
+        assert_eq!(checked_align_up(0, 0), Err(AllocError::InvalidAlignment));
+        assert_eq!(checked_align_up(8, 3), Err(AllocError::InvalidAlignment));
+        assert_eq!(checked_align_up(u64::MAX - 31, 32), Ok(u64::MAX - 31));
+        assert_eq!(
+            checked_align_up(u64::MAX - 30, 32),
+            Err(AllocError::ArithmeticOverflow)
+        );
+        assert_eq!(
+            checked_align_up(u64::MAX, 2),
+            Err(AllocError::ArithmeticOverflow)
+        );
+
+        assert_eq!(is_on_same_page(0, 0, 0, 4096), Err(AllocError::ZeroSize));
+        assert_eq!(
+            is_on_same_page(u64::MAX - 3, 8, u64::MAX, 4096),
+            Err(AllocError::ArithmeticOverflow)
+        );
+
+        let mut sub = SubAllocator::new(4096, 1024).expect("init");
+        assert_eq!(
+            sub.alloc(0, 16, ResourceKind::Linear),
+            Err(AllocError::ZeroSize)
+        );
+
+        // Allocate 4 contiguous 1024-byte blocks [0, 1024, 2048, 3072] leaving 0 free blocks.
+        let b0 = sub.alloc(1024, 16, ResourceKind::Linear).expect("b0");
+        let b1 = sub.alloc(1024, 16, ResourceKind::Linear).expect("b1");
+        let b2 = sub.alloc(1024, 16, ResourceKind::Linear).expect("b2");
+        let b3 = sub.alloc(1024, 16, ResourceKind::Linear).expect("b3");
+        assert_eq!(sub.free_block_count(), 0);
+
+        // 1. Isolated free (no touching free neighbors) + right-neighbor coalesce:
+        //    free b2 [2048..3072), then free b1 [1024..2048) -> merges with right neighbor b2 into [1024..3072).
+        sub.free(b2.handle).expect("free b2");
+        assert_eq!(
+            sub.free_blocks(),
+            &[FreeBlock {
+                offset: 2048,
+                size: 1024
+            }]
+        );
+        sub.free(b1.handle).expect("free b1 coalesces right");
+        assert_eq!(
+            sub.free_blocks(),
+            &[FreeBlock {
+                offset: 1024,
+                size: 2048
+            }]
+        );
+        assert_eq!(sub.verify_invariants(), Ok(()));
+
+        // 2. Left-neighbor coalesce: free b3 [3072..4096) -> merges with left neighbor [1024..3072) into [1024..4096).
+        sub.free(b3.handle).expect("free b3 coalesces left");
+        assert_eq!(
+            sub.free_blocks(),
+            &[FreeBlock {
+                offset: 1024,
+                size: 3072
+            }]
+        );
+        assert_eq!(sub.verify_invariants(), Ok(()));
+
+        // 3. Simultaneous both-neighbor coalesce: re-split into [0..1024) free, [1024..2048) live, [2048..4096) free.
+        let mid = sub.alloc(1024, 16, ResourceKind::Linear).expect("mid");
+        assert_eq!(mid.offset, 1024);
+        sub.free(b0.handle).expect("free b0");
+        assert_eq!(
+            sub.free_blocks(),
+            &[
+                FreeBlock {
+                    offset: 0,
+                    size: 1024
+                },
+                FreeBlock {
+                    offset: 2048,
+                    size: 2048
+                }
+            ]
+        );
+        sub.free(mid.handle)
+            .expect("free mid coalesces both left and right");
+        assert_eq!(
+            sub.free_blocks(),
+            &[FreeBlock {
+                offset: 0,
+                size: 4096
+            }]
+        );
+        assert_eq!(sub.verify_invariants(), Ok(()));
+    }
 }

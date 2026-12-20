@@ -598,6 +598,8 @@ pub(crate) fn json_escape(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
             c if (c as u32) < 0x20 => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
@@ -2156,7 +2158,7 @@ mod tests {
         let cmd = parse_args(&[]).expect("zero args returns help");
         assert_eq!(cmd, Command::Help);
         let help = execute_command(cmd).expect("help succeeds");
-        assert!(help.contains("vericore 1.0.2"));
+        assert!(help.contains(concat!("vericore ", env!("CARGO_PKG_VERSION"))));
         assert!(help.contains("QUICKSTART:"));
         assert!(help.contains("SUBCOMMANDS:"));
         assert!(help.contains("vericore demo"));

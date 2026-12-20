@@ -1,6 +1,6 @@
 # VeriCore
 
-`vericore` (`v1.0.1`) pairs 436 exported constructive Lean 4.36.0 theorems (`lean/`, zero `sorryAx`, zero `Classical.choice`) with an 11-crate safe Rust workspace (`crates/`, `unsafe_code = "forbid"`, zero external `crates.io` dependencies). Each module models a concrete systems or scientific computing bug where ordinary unit tests pass on common inputs and fail on a boundary condition, null state, or concurrent interleaving.
+`vericore` (`v1.0.3`) pairs 436 exported constructive Lean 4.36.0 theorems (`lean/`, zero `sorryAx`, zero `Classical.choice`) with an 11-crate safe Rust workspace (`crates/`, `unsafe_code = "forbid"`, zero external `crates.io` dependencies). Each module models a concrete systems or scientific computing bug where ordinary unit tests pass on common inputs and fail on a boundary condition, null state, or concurrent interleaving.
 
 - Interactive browser version (WebAssembly): https://zuhalsicimkaradavut.com/vericore/ and https://huggingface.co/spaces/ZuhalSicim/vericore
 - Prebuilt CLI binaries, WebAssembly module, and SARIF 2.1.0 certificate: https://github.com/zuhalsicim/vericore/releases
@@ -48,7 +48,7 @@ Add the single umbrella crate in `Cargo.toml`:
 
 ```toml
 [dependencies]
-vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.1" }
+vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.3" }
 ```
 
 ```rust

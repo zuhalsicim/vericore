@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "vericore"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "vericore-automata",
  "vericore-circuit",
@@ -18,15 +18,15 @@ dependencies = [
 
 [[package]]
 name = "vericore-automata"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-circuit"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-cli"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "vericore-automata",
  "vericore-circuit",
@@ -40,31 +40,31 @@ dependencies = [
 
 [[package]]
 name = "vericore-crypto"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-gpu-alloc"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-prob"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-sql"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-storage"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-virtio"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "vericore-wasm"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "vericore",
 ]

@@ -356,6 +356,30 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_wire_barriers_and_control_target_asymmetry_never_mis_cancel() {
+        // Overlapping intermediate wire 0 blocks Toffoli cancellation
+        let blocked = [Gate::Ccx(0, 1, 2), Gate::X(0), Gate::Ccx(0, 1, 2)];
+        assert_eq!(cancel_self_inverse_pass(&blocked), blocked);
+
+        // Disjoint intermediate wire 3 commutes and allows Toffoli cancellation
+        let disjoint = [Gate::Ccx(0, 1, 2), Gate::X(3), Gate::Ccx(0, 1, 2)];
+        assert_eq!(cancel_self_inverse_pass(&disjoint), vec![Gate::X(3)]);
+        assert!(circuits_truth_table_equivalent(&disjoint, &[Gate::X(3)], 4));
+
+        // CCX is symmetric in controls (0, 1) ONLY, NOT in target (2 vs 1)
+        assert!(cancel_self_inverse_pass(&[Gate::Ccx(0, 1, 2), Gate::Ccx(1, 0, 2)]).is_empty());
+        let diff_ccx_target = [Gate::Ccx(0, 1, 2), Gate::Ccx(0, 2, 1)];
+        assert_eq!(cancel_self_inverse_pass(&diff_ccx_target), diff_ccx_target);
+        assert!(!circuits_truth_table_equivalent(&diff_ccx_target, &[], 3));
+
+        // CSWAP is symmetric in targets (1, 2) ONLY, NOT in control (0 vs 1)
+        assert!(cancel_self_inverse_pass(&[Gate::Cswap(0, 1, 2), Gate::Cswap(0, 2, 1)]).is_empty());
+        let diff_cswap_ctrl = [Gate::Cswap(0, 1, 2), Gate::Cswap(1, 0, 2)];
+        assert_eq!(cancel_self_inverse_pass(&diff_cswap_ctrl), diff_cswap_ctrl);
+        assert!(!circuits_truth_table_equivalent(&diff_cswap_ctrl, &[], 3));
+    }
+
+    #[test]
     fn exhaustive_8_qubit_truth_table_equivalence_across_400_random_circuits() {
         fn next_u64(seed: &mut u64) -> u64 {
             *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);

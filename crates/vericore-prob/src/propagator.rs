@@ -522,8 +522,33 @@ fn apply_constraint_exact(
     Ok((ctx.changed, conflict))
 }
 
+fn validate_model_nodes(model: &Model) -> Result<(), ArithError> {
+    let n = model.nodes.len();
+    let ok = model.constraints.iter().all(|c| match c {
+        Constraint::Prior { node, .. } => node.0 < n,
+        Constraint::And { a, b, ab, .. } => a.0 < n && b.0 < n && ab.0 < n,
+        Constraint::Or { a, b, a_or_b, .. } => a.0 < n && b.0 < n && a_or_b.0 < n,
+        Constraint::Not { a, not_a, .. } => a.0 < n && not_a.0 < n,
+        Constraint::Conditional {
+            condition,
+            target_and,
+            ..
+        } => condition.0 < n && target_and.0 < n,
+        Constraint::TotalProbability {
+            partition, target, ..
+        } => partition.0 < n && target.0 < n,
+        Constraint::LinearBound { terms, .. } => terms.iter().all(|&(_, id)| id.0 < n),
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(ArithError::InvalidProbabilityBounds)
+    }
+}
+
 /// Run exact rational fixed-point constraint propagation on `model` up to `max_sweeps`.
 pub fn propagate(model: &Model, max_sweeps: usize) -> Result<PropagationOutcome, ArithError> {
+    validate_model_nodes(model)?;
     let mut bounds = vec![Interval::UNIT; model.nodes.len()];
     let mut steps = Vec::new();
     let mut sweeps_run = 0;
