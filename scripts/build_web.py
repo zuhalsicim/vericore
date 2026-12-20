@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static zero-dependency build pipeline for the VeriCore WebAssembly Studio.
+"""Static zero-dependency build pipeline for the VeriCore WebAssembly interactive page.
 
 Steps:
 1. Compile `vericore-wasm` for `wasm32-unknown-unknown --release` and normalize
@@ -334,7 +334,7 @@ def main() -> int:
         flush=True,
     )
 
-    # 2. Emit and validate SARIF 2.1.0 proof-carrying verification certificate
+    # 2. Emit and validate SARIF 2.1.0 verification certificate
     dist_sarif_path = WEB_DIST_DIR / "vericore-certificate.sarif"
     run_checked(
         [
@@ -399,7 +399,7 @@ def main() -> int:
         write_lf_text(WEB_DIST_DIR / asset_name, content)
 
     (WEB_DIST_DIR / ".nojekyll").write_bytes(b"")
-    print("[build_web] VeriCore WebAssembly Studio build complete.", flush=True)
+    print("[build_web] VeriCore WebAssembly page build complete.", flush=True)
     return 0
 
 

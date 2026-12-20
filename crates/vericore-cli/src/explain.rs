@@ -12,7 +12,7 @@ pub enum ExplainFormat {
     Json,
 }
 
-/// Plain-English explanation record for one proof-carrying VeriCore domain.
+/// Plain-English explanation record for one verified VeriCore domain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DomainExplanation {
     pub id: &'static str,
@@ -250,10 +250,7 @@ pub fn render_explain(domain_id: Option<&str>, format: ExplainFormat) -> String 
         ExplainFormat::Markdown => {
             let mut out = String::new();
             if domain_id.is_none() {
-                let _ = writeln!(
-                    out,
-                    "# VeriCore Plain-English Domain Guide (8 Proof-Carrying Domains)\n"
-                );
+                let _ = writeln!(out, "# VeriCore Domain Guide (8 Verified Domains)\n");
             }
             for (idx, item) in items.iter().enumerate() {
                 if idx > 0 {

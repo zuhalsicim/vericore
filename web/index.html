@@ -1,310 +1,238 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VeriCore v1.0.0 Live WebAssembly Verification Studio</title>
-  <meta
-    name="description"
-    content="Interactive browser verification studio running VeriCore's zero-dependency safe Rust WebAssembly kernel and exploring 436 constructive Lean 4.36.0 theorems."
-  />
-  <link rel="stylesheet" href="./styles.css" />
-</head>
-<body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand-group">
-        <div class="brand-badge">Lean 4.36.0 + Safe Rust</div>
-        <h1 class="brand-title">VeriCore v1.0.0 Live WebAssembly Verification Studio</h1>
-      </div>
-      <div class="topbar-actions">
-        <span id="wasm-status-pill" class="status-pill status-loading" role="status" aria-live="polite">
-          WASM Kernel: Loading...
-        </span>
-        <button id="btn-run-self-test" type="button" class="btn btn-emerald" disabled>
-          Run All 361,869 Checks in Browser
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Eight Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly | Zuhal Karadavut</title>
+    <meta
+      name="description"
+      content="Interactive browser note running VeriCore's safe Rust WebAssembly kernel across eight systems bugs, paired with 436 constructive Lean 4.36.0 theorems."
+    />
+    <meta name="author" content="Zuhal Karadavut" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      try {
+        const storedTheme = localStorage.getItem("theme");
+        if (storedTheme === "light" || storedTheme === "dark") {
+          document.documentElement.dataset.theme = storedTheme;
+        }
+      } catch {
+        // Ignore storage errors in private windows or sandboxed iframes.
+      }
+    </script>
+  </head>
+  <body>
+    <main class="wrap">
+      <nav class="top-nav" aria-label="Breadcrumb">
+        <div class="breadcrumb">
+          <a href="https://zuhalsicimkaradavut.com/" target="_blank" rel="noopener noreferrer">Zuhal Karadavut</a>
+          <span aria-hidden="true">/</span>
+          <span>VeriCore</span>
+        </div>
+        <button id="theme-toggle" type="button" class="theme-btn" aria-label="Toggle color theme">
+          Dark theme
         </button>
+      </nav>
+
+      <div class="eyebrow">Interactive Note · Lean 4.36.0 &amp; Safe Rust (WebAssembly)</div>
+      <h1>Eight Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly</h1>
+      <p class="lede">
+        Systems code can pass ordinary tests while leaking secret length through an early return,
+        placing linear buffers and tiled textures on the same GPU granularity page, looping forever
+        on a cyclic virtqueue descriptor, or losing rows when a SQL rewrite meets
+        <code>NULL</code>. Every check on this page runs directly in your browser through the Rust
+        workspace compiled to WebAssembly (zero <code>unsafe</code> blocks, zero external crates),
+        paired with 436 constructive Lean 4.36.0 theorems.
+      </p>
+
+      <div class="link-strip">
         <a
-          class="btn btn-outline"
-          href="./vericore-certificate.sarif"
-          download="vericore-certificate.sarif"
-        >
-          Download SARIF 2.1.0 Certificate
-        </a>
-        <a
-          class="btn btn-ghost"
+          class="link-pill primary"
           href="https://github.com/zuhalsicim/vericore"
           target="_blank"
           rel="noopener noreferrer"
-        >
-          github.com/zuhalsicim/vericore
-        </a>
-      </div>
-    </div>
-  </header>
-
-  <main class="container main-stack">
-    <section class="hero-strip" aria-label="Verification architecture summary">
-      <div class="hero-copy">
-        <p class="hero-lead">
-          Every check on this page runs locally inside your browser through a memory-safe, zero-dependency
-          Rust <code>wasm32-unknown-unknown</code> kernel backed by 436 exported constructive Lean 4.36.0
-          theorems (<code>0 sorryAx</code>, <code>0 Classical.choice</code>, <code>0</code> external Cargo crates).
-        </p>
-      </div>
-      <div class="metric-chips">
-        <div class="metric-chip">
-          <span class="metric-val">436</span>
-          <span class="metric-lbl">Exported Lean Theorems (479 Total)</span>
-        </div>
-        <div class="metric-chip">
-          <span class="metric-val">361,869</span>
-          <span class="metric-lbl">Differential Invariant Checks</span>
-        </div>
-        <div class="metric-chip">
-          <span class="metric-val">0</span>
-          <span class="metric-lbl">Unsafe Tokens &amp; Crates.io Deps</span>
-        </div>
-      </div>
-    </section>
-
-    <section id="self-test-panel" class="card self-test-panel hidden" aria-live="polite">
-      <div class="panel-header">
-        <div>
-          <span class="eyebrow">Browser Differential Suite</span>
-          <h2 id="self-test-heading" class="section-title">8-Domain WebAssembly Self-Test Results</h2>
-        </div>
-        <button id="btn-close-self-test" type="button" class="btn btn-ghost btn-sm">Hide Suite Table</button>
-      </div>
-      <p id="self-test-summary" class="panel-subtitle"></p>
-      <div class="table-scroll">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Rule</th>
-              <th>Domain</th>
-              <th>Rust Crate</th>
-              <th>Status</th>
-              <th class="num-col">Checks</th>
-              <th>Verified Invariant Scope</th>
-            </tr>
-          </thead>
-          <tbody id="self-test-tbody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card lab-section" aria-labelledby="lab-heading">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">Interactive 8-Domain WASM Lab</span>
-          <h2 id="lab-heading" class="section-title">Compare Naive Code Against Proof-Carrying Rust Guards</h2>
-        </div>
-        <span id="lab-exec-badge" class="exec-badge">WASM invocation: ready</span>
-      </div>
-
-      <div id="domain-pills" class="pill-row" role="tablist" aria-label="Verification domains"></div>
-
-      <div class="guarantee-grid">
-        <article class="guarantee-card guarantee-bug">
-          <div class="guarantee-kicker">What Bug This Catches</div>
-          <p id="domain-bug-copy" class="guarantee-text"></p>
-        </article>
-        <article class="guarantee-card guarantee-proof">
-          <div class="guarantee-kicker">Constructive Lean 4.36.0 Guarantee</div>
-          <p id="domain-proof-copy" class="guarantee-text"></p>
-          <div id="domain-lean-links" class="lean-link-row"></div>
-        </article>
-      </div>
-
-      <form id="lab-form" class="lab-controls" novalidate>
-        <div id="domain-inputs" class="inputs-grid"></div>
-        <div class="control-actions">
-          <button id="btn-preset-buggy" type="button" class="btn btn-amber">
-            Load Buggy Example
-          </button>
-          <button id="btn-preset-safe" type="button" class="btn btn-outline">
-            Load Safe Example
-          </button>
-          <button id="btn-verify-wasm" type="submit" class="btn btn-cyan" disabled>
-            Verify in WebAssembly
-          </button>
-        </div>
-      </form>
-
-      <div id="lab-error-banner" class="error-banner hidden" role="alert"></div>
-
-      <div class="comparison-grid">
-        <article class="result-card result-naive">
-          <div class="result-head">
-            <div>
-              <span class="result-kicker">Unverified Baseline</span>
-              <h3 class="result-title">Naive Implementation</h3>
-            </div>
-            <span id="naive-badge" class="verdict-badge badge-amber">Waiting</span>
-          </div>
-          <p id="naive-summary" class="result-summary"></p>
-          <div id="naive-metrics" class="kv-list"></div>
-        </article>
-
-        <article class="result-card result-verified">
-          <div class="result-head">
-            <div>
-              <span class="result-kicker">Lean 4 + Safe Rust Engine</span>
-              <h3 class="result-title">VeriCore Verified Kernel</h3>
-            </div>
-            <span id="verified-badge" class="verdict-badge badge-emerald">Waiting</span>
-          </div>
-          <p id="verified-summary" class="result-summary"></p>
-          <div id="verified-metrics" class="kv-list"></div>
-        </article>
-      </div>
-
-      <div id="domain-visual-wrap" class="visual-box hidden">
-        <div id="domain-visual-title" class="visual-title"></div>
-        <div id="domain-visual-body" class="visual-body"></div>
-      </div>
-
-      <details class="raw-json-drawer">
-        <summary>Inspect Raw WebAssembly UTF-8 JSON Response</summary>
-        <div class="code-scroll">
-          <pre id="raw-wasm-json" class="code-block">{}</pre>
-        </div>
-      </details>
-    </section>
-
-    <section class="card explorer-section" aria-labelledby="explorer-heading">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">9 Constructive Proof Libraries · 0 sorryAx · 0 Classical.choice</span>
-          <h2 id="explorer-heading" class="section-title">436-Theorem Constructive Lean 4.36.0 Explorer</h2>
-        </div>
-        <div class="visibility-switch">
-          <label class="switch-label" for="select-visibility">Scope</label>
-          <select id="select-visibility" class="input-select select-compact">
-            <option value="public" selected>Exported Public Theorems (436)</option>
-            <option value="all">All Declarations Including Private (479)</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="explorer-toolbar">
-        <input
-          id="theorem-search"
-          type="search"
-          class="input-text"
-          placeholder="Search theorem name, Lean module, or type signature (e.g. barrett, frechet, not_in, ccx, rls)..."
-          aria-label="Search Lean 4 theorems"
-        />
-        <span id="theorem-count-label" class="count-label">Loading theorems...</span>
-      </div>
-
-      <div id="library-pills" class="pill-row" role="group" aria-label="Filter by Lean 4 library"></div>
-
-      <div id="theorem-list" class="theorem-grid"></div>
-
-      <div class="explorer-footer">
-        <button id="btn-show-more-theorems" type="button" class="btn btn-outline hidden">
-          Show More Theorems
-        </button>
-      </div>
-    </section>
-
-    <section class="card install-section" aria-labelledby="install-heading">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">Zero External Dependencies · MIT License</span>
-          <h2 id="install-heading" class="section-title">Quick Install &amp; CLI Strip</h2>
-        </div>
+        >Source on GitHub (vericore)</a>
         <a
-          class="btn btn-outline btn-sm"
+          class="link-pill"
+          href="https://huggingface.co/spaces/ZuhalSicim/vericore"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Hugging Face Space</a>
+        <a
+          class="link-pill"
           href="https://github.com/zuhalsicim/vericore/releases"
           target="_blank"
           rel="noopener noreferrer"
-        >
-          View Prebuilt Releases
-        </a>
+        >Release v1.0.1 (Binaries &amp; WASM)</a>
+        <a
+          class="link-pill"
+          href="./vericore-certificate.sarif"
+          download="vericore-certificate.sarif"
+        >Download SARIF 2.1.0 Certificate</a>
+        <a
+          class="link-pill"
+          href="https://zuhalsicimkaradavut.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >All Projects</a>
       </div>
 
-      <div class="install-grid">
-        <article class="install-card">
-          <div class="install-card-head">
-            <h3 class="install-title">1. Single-Dependency Cargo Crate</h3>
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs copy-btn"
-              data-copy='vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.0" }'
-            >
-              Copy
-            </button>
-          </div>
-          <div class="code-scroll">
-            <pre class="code-block">vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.0" }</pre>
-          </div>
-          <p class="install-note">
-            Re-exports all 8 proof-carrying modules with 0 external crates.io dependencies.
-          </p>
-        </article>
+      <h2>1. Test each bug against its checked kernel</h2>
+      <div class="panel">
+        <div id="domain-tabs" class="tab-row" role="tablist" aria-label="Systems domains"></div>
 
-        <article class="install-card">
-          <div class="install-card-head">
-            <h3 class="install-title">2. Prebuilt Release CLI</h3>
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs copy-btn"
-              data-copy="vericore demo&#10;vericore explain sql&#10;vericore self-test"
-            >
-              Copy
+        <div class="note-grid">
+          <article class="note-card">
+            <h3>Where naive code breaks</h3>
+            <p id="domain-bug-copy" class="note-copy"></p>
+          </article>
+          <article class="note-card">
+            <h3>What Lean 4 proves</h3>
+            <p id="domain-proof-copy" class="note-copy"></p>
+            <div id="domain-lean-links" class="lean-links"></div>
+          </article>
+        </div>
+
+        <form id="lab-form" class="controls-box" novalidate>
+          <div id="domain-inputs" class="controls-grid"></div>
+          <div class="toolbar">
+            <button id="btn-preset-failing" type="button" class="btn">Failing case</button>
+            <button id="btn-preset-valid" type="button" class="btn">Valid case</button>
+            <button id="btn-run-wasm" type="submit" class="btn primary" disabled>
+              Run in WebAssembly
             </button>
+            <span id="wasm-timing" class="timing-note" role="status" aria-live="polite">
+              Loading WebAssembly...
+            </span>
           </div>
-          <div class="code-scroll">
-            <pre class="code-block">vericore demo
+        </form>
+
+        <div id="lab-error" class="alert-box hidden" role="alert"></div>
+
+        <div class="compare-grid">
+          <article id="naive-card" class="result-card">
+            <div class="result-head">
+              <h3>Unchecked implementation</h3>
+              <span id="naive-tag" class="tag">Waiting</span>
+            </div>
+            <p id="naive-summary" class="result-copy"></p>
+            <dl id="naive-metrics" class="kv-grid"></dl>
+          </article>
+
+          <article id="checked-card" class="result-card">
+            <div class="result-head">
+              <h3>Checked Rust kernel</h3>
+              <span id="checked-tag" class="tag tag-teal">Waiting</span>
+            </div>
+            <p id="checked-summary" class="result-copy"></p>
+            <dl id="checked-metrics" class="kv-grid"></dl>
+          </article>
+        </div>
+
+        <div id="domain-trace-wrap" class="trace-box hidden">
+          <div id="domain-trace-title" class="trace-title"></div>
+          <div id="domain-trace-body" class="trace-body"></div>
+        </div>
+
+        <details class="raw-drawer">
+          <summary>Raw JSON from WebAssembly</summary>
+          <pre id="raw-wasm-json">{}</pre>
+        </details>
+      </div>
+
+      <h2>2. Run all 361,869 checks in your browser</h2>
+      <div class="panel">
+        <p class="panel-note">
+          Execute the deterministic differential and exhaustive checks for all eight Rust crates
+          directly in your browser's WebAssembly runtime.
+        </p>
+        <div class="toolbar">
+          <button id="btn-run-suite" type="button" class="btn primary" disabled>
+            Run all 8 domain suites
+          </button>
+          <span id="suite-status" class="timing-note" role="status" aria-live="polite">
+            Loading WebAssembly...
+          </span>
+        </div>
+
+        <div id="suite-table-wrap" class="table-wrap hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Domain</th>
+                <th scope="col">Rust crate</th>
+                <th scope="col" class="num">Checks</th>
+                <th scope="col">Result</th>
+                <th scope="col">Coverage</th>
+              </tr>
+            </thead>
+            <tbody id="suite-tbody"></tbody>
+            <tfoot>
+              <tr id="suite-tfoot-row"></tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <h2>3. Browse the 436 constructive Lean 4.36.0 theorems</h2>
+      <div class="panel">
+        <div class="search-bar">
+          <input
+            id="theorem-search"
+            type="search"
+            class="field-input"
+            placeholder="Search theorem name, file, or signature (e.g. barrett, frechet, not_in, ccx, rls)..."
+            aria-label="Search Lean 4 theorems"
+          />
+          <select id="select-visibility" class="field-select select-compact" aria-label="Theorem scope">
+            <option value="public" selected>436 public theorems</option>
+            <option value="all">All 479 declarations</option>
+          </select>
+          <span id="theorem-count" class="timing-note">Loading theorems...</span>
+        </div>
+
+        <div id="library-filters" class="filter-row" role="group" aria-label="Filter by Lean 4 library"></div>
+
+        <div class="table-wrap">
+          <table class="data-table theorem-table">
+            <thead>
+              <tr>
+                <th scope="col">Theorem</th>
+                <th scope="col">Library</th>
+                <th scope="col">Source</th>
+                <th scope="col">Statement</th>
+              </tr>
+            </thead>
+            <tbody id="theorem-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="more-row">
+          <button id="btn-more-theorems" type="button" class="btn hidden">
+            Show more theorems
+          </button>
+        </div>
+      </div>
+
+      <h2>4. Run locally or from Cargo</h2>
+      <p>
+        Download a standalone CLI binary from
+        <a href="https://github.com/zuhalsicim/vericore/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+        or add the single <code>vericore</code> crate in Rust (standard library only, zero external crates).
+      </p>
+      <pre class="code-panel"># Run side-by-side bug comparisons and domain notes from the CLI
+vericore demo
 vericore explain sql
-vericore self-test</pre>
-          </div>
-          <p class="install-note">
-            Standalone binaries for Linux, Windows, and macOS plus SARIF 2.1.0 attestation.
-          </p>
-        </article>
 
-        <article class="install-card">
-          <div class="install-card-head">
-            <h3 class="install-title">3. GitHub Codespaces &amp; Dev Container</h3>
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs copy-btn"
-              data-copy="gh codespace create -r zuhalsicim/vericore"
-            >
-              Copy
-            </button>
-          </div>
-          <div class="code-scroll">
-            <pre class="code-block">gh codespace create -r zuhalsicim/vericore</pre>
-          </div>
-          <p class="install-note">
-            Preconfigured with Rust, <code>wasm32-unknown-unknown</code>, and Lean 4.36.0 via
-            <a
-              href="https://github.com/codespaces/new?hide_repo_select=true&amp;ref=main&amp;repo=zuhalsicim/vericore"
-              target="_blank"
-              rel="noopener noreferrer"
-            >one-click Codespaces</a>.
-          </p>
-        </article>
-      </div>
-    </section>
-  </main>
+# Or add the umbrella crate in Cargo.toml
+vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.1" }</pre>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span>VeriCore v1.0.0 · Constructive Lean 4.36.0 &amp; Safe Zero-Dependency Rust</span>
-      <div class="footer-links">
-        <a href="https://zuhalsicimkaradavut.com" target="_blank" rel="noopener noreferrer">zuhalsicimkaradavut.com</a>
-        <a href="https://github.com/zuhalsicim/vericore" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
-        <a href="./vericore-certificate.sarif" download="vericore-certificate.sarif">SARIF 2.1.0 Certificate</a>
-      </div>
-    </div>
-  </footer>
+      <footer>
+        <a href="https://zuhalsicimkaradavut.com/" target="_blank" rel="noopener noreferrer">Zuhal Karadavut</a>
+        · Lean 4.36.0 &amp; Rust (zero <code>unsafe</code>, zero external crates)
+      </footer>
+    </main>
 
-  <script src="./app.js" defer></script>
-</body>
+    <script src="./app.js" defer></script>
+  </body>
 </html>

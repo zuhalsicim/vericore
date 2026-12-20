@@ -1,5 +1,5 @@
 //! Live side-by-side "Naive / Unverified Behavior vs. VeriCore Verified Guard"
-//! demonstrations across all 8 proof-carrying domains (`vericore demo`).
+//! demonstrations across all 8 verified domains (`vericore demo`).
 
 use std::fmt::Write as _;
 

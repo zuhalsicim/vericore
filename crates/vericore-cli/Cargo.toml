@@ -1,6 +1,6 @@
 [package]
 name = "vericore-cli"
-description = "Command-line differential self-tester and deterministic JSON/Markdown/SARIF 2.1.0 proof-carrying certificate generator for vericore."
+description = "Command-line differential self-tester and deterministic JSON/Markdown/SARIF 2.1.0 verification certificate generator for vericore."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

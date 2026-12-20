@@ -5,13 +5,13 @@
 //!   VeriCore guards across one or all 8 domains.
 //! - `explain`: prints plain-English explanations of the real-world bug, Lean 4.36.0
 //!   theorems, and minimal 5-line safe Rust usage for one or all 8 domains.
-//! - `list-domains`: lists all 8 proof-carrying domains, Rust crates, Lean 4 proof namespaces,
+//! - `list-domains`: lists all 8 verified domains, Rust crates, Lean 4 proof namespaces,
 //!   and unified source repositories.
 //! - `self-test`: executes deterministic runtime differential invariant checks across all 8 crates.
 //! - `certify`: scans Lean 4 proof modules and Rust workspace crates, computes deterministic
 //!   SHA-256 and Merkle digests via `vericore_automata::sha256`, verifies zero forbidden Rust
 //!   keyword tokens and zero Lean proof placeholders, executes all 8 domain self-tests, and
-//!   emits a Proof-Carrying Verification Certificate in JSON, Markdown, or SARIF 2.1.0.
+//!   emits a Verification Certificate in JSON, Markdown, or SARIF 2.1.0.
 
 pub mod demo;
 pub mod explain;
@@ -57,7 +57,7 @@ use vericore_storage::{
 };
 use vericore_virtio::run_adversarial_campaign;
 
-/// Static metadata describing one of the 8 proof-carrying systems domains.
+/// Static metadata describing one of the 8 verified systems domains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DomainInfo {
     pub id: &'static str,
@@ -68,7 +68,7 @@ pub struct DomainInfo {
     pub summary: &'static str,
 }
 
-/// Canonical registry of all 8 proof-carrying domains in `vericore`.
+/// Canonical registry of all 8 verified domains in `vericore`.
 pub const DOMAINS: [DomainInfo; 8] = [
     DomainInfo {
         id: "crypto",
@@ -242,7 +242,7 @@ pub struct CratesScanReport {
     pub merkle_sha256: String,
 }
 
-/// Complete deterministic Proof-Carrying Verification Certificate.
+/// Complete deterministic Verification Certificate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerificationCertificate {
     pub lean: LeanScanReport,
@@ -557,7 +557,7 @@ pub fn help_text() -> &'static str {
     concat!(
         "vericore ",
         env!("CARGO_PKG_VERSION"),
-        " - Proof-carrying Lean 4.36.0 and safe Rust verification suite\n",
+        " - Lean 4.36.0 proofs and safe Rust checks across eight systems domains\n",
         "\n",
         "VeriCore pairs 436 exported constructive Lean 4.36.0 theorems (0 sorryAx,\n",
         "0 Classical.choice) with eight zero-dependency safe Rust verification engines.\n",
@@ -568,7 +568,7 @@ pub fn help_text() -> &'static str {
         "  vericore explain                  Read plain-English guides and 5-line Rust snippets for all 8 domains\n",
         "  vericore explain gpu-alloc        Explain the Vulkan page-aliasing bug, Lean proofs, and Rust API\n",
         "  vericore self-test                Execute all 361,869 runtime differential invariant checks\n",
-        "  vericore certify --lean-dir lean  Emit a SHA-256 Merkle proof-carrying verification certificate\n",
+        "  vericore certify --lean-dir lean  Emit a SHA-256 Merkle verification certificate\n",
         "\n",
         "SUBCOMMANDS:\n",
         "  demo [<domain>] [--format table|json]\n",
@@ -1767,7 +1767,7 @@ fn render_certificate_json(cert: &VerificationCertificate) -> String {
 
 fn render_certificate_markdown(cert: &VerificationCertificate) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# Vericore Proof-Carrying Verification Certificate\n");
+    let _ = writeln!(out, "# Vericore Verification Certificate\n");
     let _ = writeln!(
         out,
         "- Overall status: `{}`",
@@ -2000,7 +2000,7 @@ pub fn execute_command(cmd: Command) -> Result<String, String> {
                     return Err("verification certificate failed policy checks".into());
                 }
                 Ok(format!(
-                    "Wrote Proof-Carrying Verification Certificate to {} (Merkle SHA-256: {})\n",
+                    "Wrote Verification Certificate to {} (Merkle SHA-256: {})\n",
                     out_path.display(),
                     cert.certificate_merkle_sha256
                 ))
@@ -2156,7 +2156,7 @@ mod tests {
         let cmd = parse_args(&[]).expect("zero args returns help");
         assert_eq!(cmd, Command::Help);
         let help = execute_command(cmd).expect("help succeeds");
-        assert!(help.contains("vericore 1.0.0"));
+        assert!(help.contains("vericore 1.0.1"));
         assert!(help.contains("QUICKSTART:"));
         assert!(help.contains("SUBCOMMANDS:"));
         assert!(help.contains("vericore demo"));
