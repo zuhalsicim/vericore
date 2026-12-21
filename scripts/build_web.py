@@ -5,8 +5,8 @@ Steps:
 1. Compile `vericore-wasm` for `wasm32-unknown-unknown --release` and normalize
    its WebAssembly export table into `web/dist/vericore_wasm.wasm`.
 2. Generate and validate `web/dist/vericore-certificate.sarif` via `vericore-cli`.
-3. Extract all 479 Lean 4.36.0 theorems (436 exported public + 43 private helpers)
-   across the 9 constructive proof libraries into `web/dist/theorems.json`.
+3. Extract all 933 Lean 4.36.0 theorems (861 exported public + 72 private helpers)
+   across the 13 constructive proof libraries into `web/dist/theorems.json`.
 4. Copy `web/index.html`, `web/styles.css`, `web/app.js`, and `.nojekyll` into `web/dist/`.
 """
 
@@ -28,6 +28,15 @@ TARGET_WASM_EXPORTS = (
     "vericore_wasm_push_input_byte",
     "vericore_wasm_invoke",
     "vericore_wasm_read_output_byte",
+    "vericore_ffi_reset_input",
+    "vericore_ffi_push_input_byte",
+    "vericore_ffi_invoke",
+    "vericore_ffi_read_output_byte",
+    "vericore_ffi_ct_is_all_zero_u64",
+    "vericore_ffi_barrett_reduce",
+    "vericore_ffi_mmio_contains_access",
+    "vericore_ffi_sql_not_in_rewrite_sound",
+    "vericore_ffi_whitney_no_jamming_i64",
 )
 
 CANONICAL_LIBRARIES = (
@@ -40,6 +49,10 @@ CANONICAL_LIBRARIES = (
     "SqlRewriteGuard",
     "Finitum",
     "CircuitVerify",
+    "DelegatedMcpIfc",
+    "CompositionalGridSynth",
+    "LyapunovLean4",
+    "CadPegSafety",
 )
 
 
@@ -364,10 +377,12 @@ def main() -> int:
         raise SystemExit(f"Expected 0 unsafe tokens, got {props.get('rustUnsafeTokenCount')}")
     if props.get("leanSorryTokenCount") != 0:
         raise SystemExit(f"Expected 0 sorry tokens, got {props.get('leanSorryTokenCount')}")
-    if props.get("domainsVerified") != 8:
-        raise SystemExit(f"Expected 8 verified domains, got {props.get('domainsVerified')}")
+    if props.get("leanExploitTokenCount") != 0:
+        raise SystemExit(f"Expected 0 exploit tokens, got {props.get('leanExploitTokenCount')}")
+    if props.get("domainsVerified") != 10:
+        raise SystemExit(f"Expected 10 verified domains, got {props.get('domainsVerified')}")
 
-    # 3. Parse Lean 4.36.0 theorems across all 9 proof libraries
+    # 3. Parse Lean 4.36.0 theorems across all 13 proof libraries
     theorems = extract_lean_theorems(LEAN_DIR)
     public_count = sum(1 for t in theorems if t["visibility"] == "public")
     total_count = len(theorems)
@@ -375,9 +390,9 @@ def main() -> int:
     missing_libs = set(CANONICAL_LIBRARIES) - libraries_found
     if missing_libs:
         raise SystemExit(f"Missing Lean libraries in theorems.json: {sorted(missing_libs)}")
-    if public_count != 436 or total_count != 479:
+    if public_count != 861 or total_count != 933:
         raise SystemExit(
-            f"Unexpected Lean theorem counts: public={public_count} (expected 436), total={total_count} (expected 479)"
+            f"Unexpected Lean theorem counts: public={public_count} (expected 861), total={total_count} (expected 933)"
         )
 
     dist_theorems_path = WEB_DIST_DIR / "theorems.json"
@@ -411,7 +426,7 @@ def main() -> int:
     manifest_payload = {
         "name": "VeriCore: Lean 4 & Safe Rust Checks",
         "short_name": "VeriCore",
-        "description": "Eight systems failure modes checked in your browser via safe Rust WebAssembly and 436 constructive Lean 4.36.0 theorems.",
+        "description": "Ten systems failure modes checked in your browser via safe Rust WebAssembly and 861 constructive Lean 4.36.0 theorems.",
         "start_url": "./",
         "scope": "./",
         "display": "standalone",
@@ -441,7 +456,7 @@ def main() -> int:
     ]
     sw_source = "\n".join(
         [
-            'const CACHE_NAME = "vericore-v1.0.3";',
+            'const CACHE_NAME = "vericore-v1.1.0";',
             f"const PRECACHE_URLS = {json.dumps(precache_urls, indent=2)};",
             "",
             'self.addEventListener("install", (event) => {',

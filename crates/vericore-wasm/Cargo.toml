@@ -1,6 +1,6 @@
 [package]
 name = "vericore-wasm"
-description = "Memory-safe zero-dependency WebAssembly FFI kernel exposing all eight Lean 4.36.0 verified VeriCore engines."
+description = "Memory-safe zero-dependency WebAssembly and C11/C++20 FFI kernel exposing all ten Lean 4.36.0 verified VeriCore engines."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

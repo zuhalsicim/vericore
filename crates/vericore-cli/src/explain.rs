@@ -27,8 +27,8 @@ pub struct DomainExplanation {
     pub safe_rust_usage: &'static str,
 }
 
-/// Complete plain-English explanations for all 8 verified domains.
-pub const EXPLANATIONS: [DomainExplanation; 8] = [
+/// Complete plain-English explanations for all 10 verified domains.
+pub const EXPLANATIONS: [DomainExplanation; 10] = [
     DomainExplanation {
         id: "crypto",
         rule_id: "VC101",
@@ -83,7 +83,7 @@ assert_eq!((buf.offset, img.offset), (0, 4096));",
     DomainExplanation {
         id: "virtio",
         rule_id: "VC103",
-        title: "Split-Virtqueue Ring Arithmetic, Cycle Detection, and DMA Bounds",
+        title: "Split-Virtqueue Ring Arithmetic, Cycle Detection, and DMA/MMIO Bounds",
         rust_module: "vericore::virtio",
         rust_crate: "vericore-virtio",
         lean_files: &[
@@ -97,11 +97,11 @@ assert_eq!((buf.offset, img.offset), (0, 4096));",
             "L4VirtioVerify.DmaIsolation.checkedDmaRegion_rejects_wraparound",
             "L4VirtioVerify.DmaIsolation.cross_client_non_interference",
         ],
-        real_world_bug: "An untrusted guest VM shares virtqueue memory directly with the host device model. A malicious guest can write a cyclic `next` pointer chain to hang the host thread in an infinite loop, or submit `addr = u64::MAX - 15` with `len = 64` so a naive `addr + len <= region_end` check wraps past zero and passes.",
-        what_lean_proves: "The proofs verify 16-bit modular ring index wraparound across `65535 -> 0`, guarantee that fuel-bounded descriptor walking visits at most `queue_size` unique entries and rejects every self-loop, lasso cycle, or out-of-bounds index, and prove that subtraction-form DMA range checks prevent `u64` wraparound and cross-client memory access.",
-        safe_rust_usage: "use vericore::virtio::{ChainError, DescFlags, Descriptor, DmaRegion, walk_descriptor_chain};\n\
-let dma = DmaRegion::new(0x10_0000, 0x80_0000, 4096, false).unwrap();\n\
-assert!(!dma.contains_slice(u64::MAX - 15, 64));\n\
+        real_world_bug: "An untrusted guest VM shares virtqueue and BAR MMIO access boundaries directly with the host device model. A malicious guest can write a cyclic `next` pointer chain to hang the host thread in an infinite loop, or submit `addr = u64::MAX - 15` with `len = 64` so a naive `addr + len <= region_end` DMA or MMIO check wraps past zero and passes.",
+        what_lean_proves: "The proofs verify 16-bit modular ring index wraparound across `65535 -> 0`, guarantee that fuel-bounded descriptor walking visits at most `queue_size` unique entries and rejects every self-loop, lasso cycle, or out-of-bounds index, and prove that subtraction-form DMA and MMIO range checks prevent `u64` wraparound and cross-client memory access.",
+        safe_rust_usage: "use vericore::virtio::{ChainError, CheckedMmioRegion, DescFlags, Descriptor, walk_descriptor_chain};\n\
+let mmio = CheckedMmioRegion::new(0x1000, 256, false).unwrap();\n\
+assert!(!mmio.contains_access(u64::MAX - 3, 8, false));\n\
 let ring = [Descriptor { addr: 0x10_0000, len: 64, flags: DescFlags::from_raw(1), next: 0 }; 4];\n\
 assert_eq!(walk_descriptor_chain(&ring, 0), Err(ChainError::CycleDetected));",
     },
@@ -184,30 +184,30 @@ assert_eq!(sql_not_exists(Some(1), &subquery), Val3::True);",
     DomainExplanation {
         id: "automata",
         rule_id: "VC107",
-        title: "Reversible Cellular Automata, Causal Light Cones, and Landauer Bounds",
+        title: "Reversible Cellular Automata, Light Cones, and 2D Grid Synthesis Pruning",
         rust_module: "vericore::automata",
         rust_crate: "vericore-automata",
         lean_files: &[
             "lean/Finitum/Causality.lean",
             "lean/Finitum/Conservation.lean",
             "lean/Finitum/Landauer.lean",
-            "lean/Finitum/Precision.lean",
+            "lean/CompositionalGridSynth/Canonical.lean",
+            "lean/CompositionalGridSynth/Pruning.lean",
         ],
         key_theorems: &[
             "Finitum.Causality.finite_causal_light_cone",
             "Finitum.Conservation.rca_time_reversal_bijective",
-            "Finitum.Conservation.hppBlock_conserves_popcount",
             "Finitum.Landauer.finite_compression_collision",
-            "Finitum.Precision.shifted_recenter_lossless",
+            "CompositionalGridSynth.canonicalize_sound",
+            "CompositionalGridSynth.pruned_search_complete",
         ],
-        real_world_bug: "Discrete physical simulations that suffer subtle bit loss, boundary wrap bugs, or irreversible state collisions still look plausible on macroscopic plots because coarse entropy increases either way, silently violating microscopic reversibility and particle conservation.",
-        what_lean_proves: "The `Finitum` library proves that radius-1 cellular automata obey a strict `c <= 1` causal light cone, second-order Fredkin/Takesue automata and 2D Margolus HPP block lattice gases are exact bijections conserving particle count and momentum with zero information erasure, and any non-injective state compression incurs collisions subject to Landauer heat dissipation bounds.",
-        safe_rust_usage: "use vericore::automata::HppGas;\n\
+        real_world_bug: "Discrete physical simulations with subtle boundary bugs or state collisions still look plausible on macroscopic entropy curves while losing microstates, and enumerative 2D grid program synthesizers waste orders of magnitude re-exploring dihedral `D4` symmetry equivalents or over-prune valid minimum-MDL solutions.",
+        what_lean_proves: "The `Finitum` library proves strict `c <= 1` causal light cones, exact bijectivity and zero Landauer erasure for second-order and 2D Margolus HPP gases, and pigeonhole collisions for lossy maps. `CompositionalGridSynth` proves that commuting `D4` spatial symmetries ahead of reduced color chains and deduplicating by demonstration observational signatures is globally complete without losing minimum-MDL solutions.",
+        safe_rust_usage: "use vericore::automata::{canonicalize_grid_prog, D4Op, GridStep, HppGas};\n\
 let initial = HppGas::chamber_expansion(32, 32, 0x2026);\n\
 let mut gas = initial.clone();\n\
-gas.evolve_forward(40);\n\
-gas.evolve_backward(40);\n\
-assert_eq!(gas.hamming_distance(&initial), 0);",
+gas.evolve_forward(40); gas.evolve_backward(40);\n\
+assert_eq!((gas.hamming_distance(&initial), canonicalize_grid_prog(&[GridStep::Spatial(D4Op::Rot90); 4]).spatial), (0, D4Op::Id));",
     },
     DomainExplanation {
         id: "circuit",
@@ -231,9 +231,64 @@ let opt = cancel_self_inverse_pass(&raw);\n\
 assert_eq!(opt, vec![Gate::X(5)]);\n\
 assert!(circuits_truth_table_equivalent(&raw, &opt, 8));",
     },
+    DomainExplanation {
+        id: "ifc",
+        rule_id: "VC109",
+        title: "Delegated MCP Information-Flow Control and Archive Symlink Hardening",
+        rust_module: "vericore::ifc",
+        rust_crate: "vericore-ifc",
+        lean_files: &[
+            "lean/DelegatedMcpIfc/Lattice.lean",
+            "lean/DelegatedMcpIfc/Policy.lean",
+            "lean/DelegatedMcpIfc/Monitor.lean",
+            "lean/DelegatedMcpIfc/Safety.lean",
+            "lean/DelegatedMcpIfc/Mutants.lean",
+        ],
+        key_theorems: &[
+            "DelegatedMcpIfc.no_delegated_exfiltration",
+            "DelegatedMcpIfc.capability_attenuation_monotone",
+            "DelegatedMcpIfc.no_delegated_untrusted_steering",
+            "DelegatedMcpIfc.approval_cannot_exfiltrate",
+            "DelegatedMcpIfc.kill_switch_global_halt",
+        ],
+        real_world_bug: "Multi-agent tool gateways often check permissions per tool call without propagating confidentiality taint across short-lived subagent returns, allowing a child agent to read a secret, return to an untainted parent, and exfiltrate data to a public sink, or letting human approval bypass lattice and capability bounds. Archive extractors that inspect entry paths without resolving relative symlink targets also allow `sub/link -> ../../etc/passwd` root escapes (`SonarSource/sonar-scanner-cargo#83`).",
+        what_lean_proves: "Across arbitrary policies, delegation depths, and human approval traces, `DelegatedMcpIfc` proves monotone capability intersection (`child.caps subseteq parent.caps`), taint join propagation on reads and child returns, zero secret-to-public exfiltration even under explicit human approval, mandatory human gating for outsider-tainted high-impact actions, sticky global emergency stop, and machine-checked refutation of four buggy monitor mutants.",
+        safe_rust_usage: "use vericore::ifc::{standard_mcp_policy, validate_archive_entry_path, Cap, CapSet, ConfLabel, Event, HumanResponse, MonitorState, ToolCall};\n\
+let policy = standard_mcp_policy();\n\
+let mut mon = MonitorState::init(0, ConfLabel::Secret, false, CapSet::of_cap(Cap::OpenIssue));\n\
+let verdict = mon.step(&policy, &Event::ToolCall { session_id: 0, call: ToolCall::new(\"github\", \"open_issue\", \"public/out\") }, HumanResponse::Approve);\n\
+assert!(!verdict.did_execute() && validate_archive_entry_path(\"sub/link\", Some(\"../../etc/passwd\")).is_err());",
+    },
+    DomainExplanation {
+        id: "cps",
+        rule_id: "VC110",
+        title: "Exact Rational LDLT Lyapunov Certificates and Whitney Peg-Jamming Shield",
+        rust_module: "vericore::cps",
+        rust_crate: "vericore-cps",
+        lean_files: &[
+            "lean/LyapunovLean4/QRat.lean",
+            "lean/LyapunovLean4/SOS.lean",
+            "lean/CadPegSafety/WhitneyJamming.lean",
+            "lean/CadPegSafety/Shield.lean",
+        ],
+        key_theorems: &[
+            "LyapunovLean4.lyapunov_certificate_sound",
+            "LyapunovLean4.switched_lyapunov_certificate_sound",
+            "CadPegSafety.no_self_locking_wedge_above_critical_depth",
+            "CadPegSafety.whitney_no_jamming_iff_axial_overcomes_friction",
+            "CadPegSafety.projectShield_safe",
+        ],
+        real_world_bug: "Numerical SDP solvers used to synthesize Lyapunov stability certificates return IEEE-754 floating-point Gram matrices whose slightly negative eigenvalues (such as `-1e-6`) pass solver tolerances while admitting unstable trajectories (`zeroth-research/reactor#109`, `oxford-oxcav/fossil#4`). In robotic assembly, clamping residual RL force and moment commands independently per axis violates Whitney's coupled two-point friction-moment inequality and jams tight-clearance pegs.",
+        what_lean_proves: "`LyapunovLean4` proves over exact rationals `QRat` that division-only Schur `L D L^T` Sum-of-Squares decompositions certify global positive definiteness, radial coercivity, and strict Lie-derivative descent across nonlinear and switched ODEs while refuting false floating-point candidates. `CadPegSafety` derives Whitney's `2 * R * mu < L` wedging-free cone and proves that the 3-stage `projectShield` polytope projection is idempotent and satisfies all five coupled contact and no-jamming bounds.",
+        safe_rust_usage: "use vericore::cps::{check_whitney_jamming_margin, parse_gram_matrix, verify_psd_ldlt, LdltOutcome, QRat};\n\
+let false_psd = parse_gram_matrix(\"1, 1; 1, 999999/1000000\").unwrap();\n\
+assert!(matches!(verify_psd_ldlt(&false_psd).unwrap(), LdltOutcome::Refuted { .. }));\n\
+let jam = check_whitney_jamming_margin(QRat::parse(\"1/5\").unwrap(), QRat::from_int(10), QRat::from_int(5), QRat::from_int(2), QRat::from_int(6)).unwrap();\n\
+assert!(jam.no_jamming);",
+    },
 ];
 
-/// Look up explanations for a single resolved domain ID, or all 8 domains when `None`.
+/// Look up explanations for a single resolved domain ID, or all 10 domains when `None`.
 #[must_use]
 pub fn select_explanations(domain_id: Option<&str>) -> Vec<&'static DomainExplanation> {
     match domain_id {
@@ -250,7 +305,7 @@ pub fn render_explain(domain_id: Option<&str>, format: ExplainFormat) -> String 
         ExplainFormat::Markdown => {
             let mut out = String::new();
             if domain_id.is_none() {
-                let _ = writeln!(out, "# VeriCore Domain Guide (8 Verified Domains)\n");
+                let _ = writeln!(out, "# VeriCore Domain Guide (10 Verified Domains)\n");
             }
             for (idx, item) in items.iter().enumerate() {
                 if idx > 0 {

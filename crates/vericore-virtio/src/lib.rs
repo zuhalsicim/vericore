@@ -315,6 +315,56 @@ pub const fn slice_in_host_dataspace(slice: &HostSlice, region: &DmaRegion) -> b
     slice.host_start >= region.host_base && end <= r_end
 }
 
+/// Registered MMIO BAR register window with subtraction-form bounds checking (`usbvfiod#381`).
+///
+/// Prevents `offset + u64::from(access_len)` wraparound past `u64::MAX` on untrusted guest
+/// MMIO reads and writes while enforcing write permission gates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckedMmioRegion {
+    pub base_offset: u64,
+    pub size: u64,
+    pub writable: bool,
+}
+
+impl CheckedMmioRegion {
+    /// Construct a non-empty MMIO register window `[base_offset, base_offset + size)`
+    /// whose upper bound never overflows `u64`.
+    #[must_use]
+    pub const fn new(base_offset: u64, size: u64, writable: bool) -> Option<Self> {
+        if size == 0 || base_offset.checked_add(size).is_none() {
+            return None;
+        }
+        Some(Self {
+            base_offset,
+            size,
+            writable,
+        })
+    }
+
+    /// Construct a zero-based MMIO register window `[0, size)`.
+    #[must_use]
+    pub const fn from_size(size: u64, writable: bool) -> Option<Self> {
+        Self::new(0, size, writable)
+    }
+
+    /// Subtraction-form MMIO register slice check immune to `offset + access_len` `u64::MAX`
+    /// wraparound (`usbvfiod#381`).
+    ///
+    /// Rejects zero-length accesses, writes to read-only windows, offsets below `base_offset`,
+    /// accesses wider than `size`, and any `[offset, offset + access_len)` straddling or wrapping
+    /// the window end.
+    #[must_use]
+    pub const fn contains_access(&self, offset: u64, access_len: u32, is_write: bool) -> bool {
+        let len64 = access_len as u64;
+        self.size > 0
+            && len64 > 0
+            && (!is_write || self.writable)
+            && offset >= self.base_offset
+            && len64 <= self.size
+            && (offset - self.base_offset) <= (self.size - len64)
+    }
+}
+
 /// Deterministic `SplitMix64` PRNG for reproducible adversarial virtio trials.
 #[derive(Clone, Copy, Debug)]
 pub struct SplitMix64 {
@@ -630,5 +680,27 @@ mod tests {
             walk_descriptor_chain(&lasso, 0),
             Err(ChainError::CycleDetected)
         );
+    }
+
+    #[test]
+    fn checked_mmio_region_blocks_u64_wraparound_oob_and_readonly_writes() {
+        assert!(CheckedMmioRegion::new(0, 0, true).is_none());
+        assert!(CheckedMmioRegion::new(u64::MAX - 7, 16, true).is_none());
+
+        let ro_bar = CheckedMmioRegion::new(0x1000, 256, false).expect("valid ro BAR");
+        assert!(ro_bar.contains_access(0x1000, 4, false));
+        assert!(ro_bar.contains_access(0x10FC, 4, false));
+        assert!(!ro_bar.contains_access(0x10FD, 4, false));
+        assert!(!ro_bar.contains_access(0x1000, 0, false));
+        assert!(!ro_bar.contains_access(0x0FFC, 8, false));
+        assert!(!ro_bar.contains_access(0x1000, 4, true));
+        assert!(!ro_bar.contains_access(u64::MAX - 3, 8, false));
+        assert!(!ro_bar.contains_access(u64::MAX, 1, false));
+
+        let rw_bar = CheckedMmioRegion::from_size(4096, true).expect("valid rw BAR");
+        assert!(rw_bar.contains_access(0, 8, true));
+        assert!(rw_bar.contains_access(4088, 8, true));
+        assert!(!rw_bar.contains_access(4089, 8, true));
+        assert!(!rw_bar.contains_access(u64::MAX - 1, 4, true));
     }
 }

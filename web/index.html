@@ -9,10 +9,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="VeriCore" />
-    <title>Eight Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly | Zuhal Karadavut</title>
+    <title>Ten Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly | Zuhal Karadavut</title>
     <meta
       name="description"
-      content="Interactive browser note running VeriCore's safe Rust WebAssembly kernel across eight systems bugs, paired with 436 constructive Lean 4.36.0 theorems."
+      content="Interactive browser note running VeriCore's safe Rust WebAssembly kernel across ten systems bugs, paired with 861 constructive Lean 4.36.0 theorems."
     />
     <meta name="author" content="Zuhal Karadavut" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -49,14 +49,15 @@
       </nav>
 
       <div class="eyebrow">Interactive Note · Lean 4.36.0 &amp; Safe Rust (WebAssembly)</div>
-      <h1>Eight Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly</h1>
+      <h1>Ten Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly</h1>
       <p class="lede">
         Systems code can pass ordinary tests while leaking secret length through an early return,
         placing linear buffers and tiled textures on the same GPU granularity page, looping forever
-        on a cyclic virtqueue descriptor, or losing rows when a SQL rewrite meets
-        <code>NULL</code>. Every check on this page runs directly in your browser through the Rust
-        workspace compiled to WebAssembly (zero <code>unsafe</code> blocks, zero external crates),
-        paired with 436 constructive Lean 4.36.0 theorems.
+        on a cyclic virtqueue descriptor, laundering secret taint across a returning subagent,
+        accepting a floating-point Lyapunov matrix with a negative pivot, or losing rows when a SQL
+        rewrite meets <code>NULL</code>. Every check on this page runs directly in your browser
+        through the Rust workspace compiled to WebAssembly (zero <code>unsafe</code> blocks, zero
+        external crates), paired with 861 constructive Lean 4.36.0 theorems.
       </p>
 
       <div class="link-strip">
@@ -77,7 +78,7 @@
           href="https://github.com/zuhalsicim/vericore/releases"
           target="_blank"
           rel="noopener noreferrer"
-        >Release v1.0.3 (Binaries &amp; WASM)</a>
+        >Release v1.1.0 (Binaries &amp; WASM)</a>
         <a
           class="link-pill"
           href="./vericore-certificate.sarif"
@@ -154,15 +155,15 @@
         </details>
       </div>
 
-      <h2>2. Run all 361,869 checks in your browser</h2>
+      <h2>2. Run all 363,113 checks in your browser</h2>
       <div class="panel">
         <p class="panel-note">
-          Execute the deterministic differential and exhaustive checks for all eight Rust crates
-          directly in your browser's WebAssembly runtime.
+          Execute the deterministic differential and exhaustive checks for all ten Rust domain
+          crates directly in your browser's WebAssembly runtime.
         </p>
         <div class="toolbar">
           <button id="btn-run-suite" type="button" class="btn primary" disabled>
-            Run all 8 domain suites
+            Run all 10 domain suites
           </button>
           <span id="suite-status" class="timing-note" role="status" aria-live="polite">
             Loading WebAssembly...
@@ -188,19 +189,19 @@
         </div>
       </div>
 
-      <h2>3. Browse the 436 constructive Lean 4.36.0 theorems</h2>
+      <h2>3. Browse the 861 constructive Lean 4.36.0 theorems</h2>
       <div class="panel">
         <div class="search-bar">
           <input
             id="theorem-search"
             type="search"
             class="field-input"
-            placeholder="Search theorem name, file, or signature (e.g. barrett, frechet, not_in, ccx, rls)..."
+            placeholder="Search theorem name, file, or signature (e.g. barrett, frechet, not_in, exfiltration, lyapunov, whitney)..."
             aria-label="Search Lean 4 theorems"
           />
           <select id="select-visibility" class="field-select select-compact" aria-label="Theorem scope">
-            <option value="public" selected>436 public theorems</option>
-            <option value="all">All 479 declarations</option>
+            <option value="public" selected>861 public theorems</option>
+            <option value="all">All 933 declarations</option>
           </select>
           <span id="theorem-count" class="timing-note">Loading theorems...</span>
         </div>
@@ -228,18 +229,42 @@
         </div>
       </div>
 
-      <h2>4. Run locally or from Cargo</h2>
+      <h2>4. Integrate into your stack (3-line drop-in)</h2>
       <p>
-        Download a standalone CLI binary from
-        <a href="https://github.com/zuhalsicim/vericore/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
-        or add the single <code>vericore</code> crate in Rust (standard library only, zero external crates).
+        Use VeriCore directly from Rust (zero external crates), C11 / C++20
+        (<code>include/vericore.h</code>), Lean 4 continuous integration (SARIF 2.1.0 kernel-bypass
+        scanner), or standalone release binaries from
+        <a href="https://github.com/zuhalsicim/vericore/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.
       </p>
-      <pre class="code-panel"># Run side-by-side bug comparisons and domain notes from the CLI
-vericore demo
-vericore explain sql
+      <div class="stack-card">
+        <div class="stack-head">
+          <div class="stack-tabs" role="tablist" aria-label="Target integration stack">
+            <button type="button" class="stack-tab active" data-vstack="rust">Rust (0 external crates)</button>
+            <button type="button" class="stack-tab" data-vstack="cpp">C11 / C++20 (vericore.h)</button>
+            <button type="button" class="stack-tab" data-vstack="lean">Lean 4 &amp; Autoformalization CI</button>
+            <button type="button" class="stack-tab" data-vstack="physdeck">Closed Loop with Invaria &amp; PhysDeck</button>
+          </div>
+          <button id="btn-copy-vstack" type="button" class="btn">Copy snippet</button>
+        </div>
+        <pre id="vstack-code" class="code-panel">vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.1.0" }
 
-# Or add the umbrella crate in Cargo.toml
-vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.0.3" }</pre>
+use vericore::virtio::CheckedMmioRegion; // 32 Lean 4.36.0 theorems, zero u64::MAX wraparound
+assert!(!CheckedMmioRegion::new(0x1000, 256, false).unwrap().contains_access(u64::MAX - 3, 8, false));</pre>
+      </div>
+      <div class="link-strip" style="margin-top: 12px;">
+        <a
+          class="link-pill"
+          href="https://zuhalsicimkaradavut.com/physdeck/#deck=trace-inspector&amp;seed=42"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Inspect CPS Lyapunov Wedge &amp; 4 KB Page Traces in PhysDeck</a>
+        <a
+          class="link-pill"
+          href="https://zuhalsicimkaradavut.com/invaria/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Open Python Invaria Control Plane</a>
+      </div>
 
       <footer>
         <a href="https://zuhalsicimkaradavut.com/" target="_blank" rel="noopener noreferrer">Zuhal Karadavut</a>

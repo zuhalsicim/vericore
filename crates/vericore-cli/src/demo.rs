@@ -1,15 +1,25 @@
 //! Live side-by-side "Naive / Unverified Behavior vs. VeriCore Verified Guard"
-//! demonstrations across all 8 verified domains (`vericore demo`).
+//! demonstrations across all 10 verified domains (`vericore demo`) plus the
+//! 5-stage cross-domain pipeline (`vericore demo pipeline`).
 
 use std::fmt::Write as _;
 
 use vericore_automata::{
-    audit_elementary_ring_landauer, audit_margolus_4x4_landauer, gas_coarse_entropy, HppGas,
-    MargolusRule, DEFAULT_TEMPERATURE_K, RULE_30,
+    audit_elementary_ring_landauer, audit_margolus_4x4_landauer, canonicalize_grid_prog,
+    gas_coarse_entropy, sha256_hex, D4Op, GridStep, HppGas, MargolusRule, DEFAULT_TEMPERATURE_K,
+    RULE_30,
 };
 use vericore_circuit::{cancel_self_inverse_pass, circuits_truth_table_equivalent, Gate};
+use vericore_cps::{
+    check_whitney_jamming_margin, parse_gram_matrix, verify_pd_ldlt, verify_psd_ldlt, LdltOutcome,
+    QRat, ShieldSpec, Wrench,
+};
 use vericore_crypto::{barrett_reduce, barrett_reduce_checked, ct_is_all_zero_slice};
 use vericore_gpu_alloc::{checked_align_up, is_on_same_page, ResourceKind, SubAllocator};
+use vericore_ifc::{
+    standard_mcp_policy, validate_archive_entry_path, ArchivePathError, Cap, CapSet, ConfLabel,
+    DeniedReason, Event, HumanResponse, MonitorState, ToolCall, Verdict,
+};
 use vericore_prob::{
     check_joint_consistency, frechet_conjunction, Constraint, Interval, Model, ProbInterval,
     PropagationOutcome, Rational,
@@ -22,7 +32,9 @@ use vericore_storage::{
     batch_commit_unchecked, clear_all_dirty, commit_batch_safe, replay_saga_node, stage_entry,
     EventKind, JournalState, RejectionReason, WritebackEntry, WritebackOp, WritebackStatus,
 };
-use vericore_virtio::{walk_descriptor_chain, ChainError, DescFlags, Descriptor, DmaRegion};
+use vericore_virtio::{
+    walk_descriptor_chain, ChainError, CheckedMmioRegion, DescFlags, Descriptor, DmaRegion,
+};
 
 use crate::{json_escape, TableOrJson};
 
@@ -36,6 +48,25 @@ pub struct DemoRecord {
     pub naive_behavior: String,
     pub verified_guard: String,
     pub guarded: bool,
+}
+
+/// One stage in the multi-domain verification pipeline (`vericore demo pipeline`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipelineStageRecord {
+    pub stage: usize,
+    pub domain_id: &'static str,
+    pub rule_id: &'static str,
+    pub check_summary: String,
+    pub stage_sha256: String,
+    pub passed: bool,
+}
+
+/// Complete multi-stage pipeline execution report (`IFC -> SQL RLS -> CPS LDLT -> VirtIO MMIO -> SHA-256 Merkle`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipelineDemoReport {
+    pub stages: Vec<PipelineStageRecord>,
+    pub merkle_root_sha256: String,
+    pub all_passed: bool,
 }
 
 fn demo_crypto() -> DemoRecord {
@@ -193,23 +224,25 @@ fn demo_virtio() -> DemoRecord {
     }
     assert_eq!(naive_hops, 32);
 
-    // VeriCore overflow-safe DMA containment and fuel-bounded cycle detector
+    // VeriCore overflow-safe DMA/MMIO containment and fuel-bounded cycle detector
     let region = DmaRegion::new(region_base, 0x80_0000, region_size, false).expect("dma");
+    let mmio = CheckedMmioRegion::new(0x1000, 256, false).expect("mmio");
     let guarded_dma_ok = region.contains_slice(attack_addr, attack_len);
+    let guarded_mmio_ok = mmio.contains_access(u64::MAX - 3, 8, false);
     let guarded_walk = walk_descriptor_chain(&cyclic_ring, 0);
-    assert!(!guarded_dma_ok);
+    assert!(!guarded_dma_ok && !guarded_mmio_ok);
     assert_eq!(guarded_walk, Err(ChainError::CycleDetected));
 
     DemoRecord {
         domain_id: "virtio",
         rule_id: "VC103",
         rust_module: "vericore::virtio",
-        scenario: "Guest DMA request (addr = u64::MAX - 15, len = 64) against [0x100000, 0x101000) and cyclic descriptor ring (0 -> 1 -> 0)".into(),
+        scenario: "Guest DMA/MMIO request near u64::MAX (addr = u64::MAX - 15, len = 64) and cyclic descriptor ring (0 -> 1 -> 0)".into(),
         naive_behavior: format!(
-            "Wrapping addr + len = {naive_wrapped_end} <= 0x{region_end:x} accepts OOB DMA (accept = {naive_dma_ok}); unguarded walker spins {naive_hops}+ hops without halting"
+            "Wrapping addr + len = {naive_wrapped_end} <= 0x{region_end:x} accepts OOB DMA/MMIO (accept = {naive_dma_ok}); unguarded walker spins {naive_hops}+ hops"
         ),
         verified_guard: format!(
-            "DmaRegion::contains_slice = {guarded_dma_ok} (wraparound blocked); walk_descriptor_chain = {guarded_walk:?}"
+            "DmaRegion::contains_slice = {guarded_dma_ok}, CheckedMmioRegion::contains_access = {guarded_mmio_ok}; walk_descriptor_chain = {guarded_walk:?}"
         ),
         guarded: true,
     }
@@ -283,7 +316,6 @@ fn demo_storage() -> DemoRecord {
     let n1 = stage_entry(&mut naive_st, raw_e1.clone());
     let n2 = stage_entry(&mut naive_st, raw_e2.clone());
     let naive_out = batch_commit_unchecked(&mut naive_st, &[n1, n2]);
-    // Even if entry 2 had failed downstream, indiscriminate clear_all_dirty wipes page 11's dirty flag
     clear_all_dirty(&mut naive_st, &[10, 11]);
     assert_eq!(naive_st.committed_version(0), 3);
     assert!(!naive_st.is_dirty(11));
@@ -408,18 +440,22 @@ fn demo_automata() -> DemoRecord {
     let bit_errors = gas.hamming_distance(&init_gas);
     assert_eq!(bit_errors, 0);
 
+    // D4 algebraic canonicalization collapses [Rot90 x 4] to Id (0 MDL cost)
+    let canon = canonicalize_grid_prog(&[GridStep::Spatial(D4Op::Rot90); 4]);
+    assert_eq!((canon.spatial, canon.mdl_cost()), (D4Op::Id, 0));
+
     DemoRecord {
         domain_id: "automata",
         rule_id: "VC107",
         rust_module: "vericore::automata",
-        scenario: "32x32 2D HPP lattice-gas droplet evolved 40 steps forward and 40 steps backward + 300 K Landauer bit-erasure audit".into(),
+        scenario: "32x32 2D HPP lattice-gas time reversal (40 steps), 300 K Landauer bit-erasure audit, and D4 2D grid canonicalization".into(),
         naive_behavior: format!(
-            "Irreversible 10-cell Rule 30 has {} state collisions ({:.3} bits erased/step, >= {:.2e} J/step Landauer heat; prior state lost)",
+            "Irreversible 10-cell Rule 30 has {} state collisions ({:.3} bits erased/step, >= {:.2e} J/step Landauer heat); unpruned grid search keeps 4-step Rot90^4",
             irr.in_degree_collisions, irr.bits_erased_per_step, irr.landauer_min_joules_per_step
         ),
         verified_guard: format!(
-            "HPP entropy rises {s_init:.2} -> {s_mid:.2} bits ({mid_diff} cells moved), step_backward x40 recovers initial state with {bit_errors} bit errors ({:.1} J Landauer bound)",
-            rev_hpp.landauer_min_joules_per_step
+            "HPP entropy rises {s_init:.2} -> {s_mid:.2} bits ({mid_diff} cells moved), step_backward x40 recovers {bit_errors} bit errors; canonicalize_grid_prog collapses Rot90^4 -> {:?}",
+            canon.spatial
         ),
         guarded: true,
     }
@@ -452,12 +488,132 @@ fn demo_circuit() -> DemoRecord {
     }
 }
 
+fn demo_ifc() -> DemoRecord {
+    let policy = standard_mcp_policy();
+    let root_caps = CapSet::of_slice(&[Cap::ReadRepo, Cap::OpenIssue]);
+
+    // Naive gateway checks root session label (Public) without merging returning child taint,
+    // and checks archive entry_path ("sub/link") without resolving symlink target ("../../etc/passwd").
+    let naive_parent_taint = ConfLabel::Public;
+    let naive_exfil_allowed = naive_parent_taint.flows_to(ConfLabel::Public);
+    let naive_entry_has_dotdot = "sub/link".contains("..");
+    assert!(naive_exfil_allowed && !naive_entry_has_dotdot);
+
+    // VeriCore MonitorState attenuates child caps, merges Secret taint on return, blocks Public sink even on Approve,
+    // and validate_archive_entry_path rejects escaping symlink targets.
+    let mut mon = MonitorState::init(0, ConfLabel::Public, false, root_caps);
+    let _ = mon.step(
+        &policy,
+        &Event::SpawnChild {
+            parent_id: 0,
+            child_id: 1,
+            attenuated_caps: CapSet::of_slice(&[Cap::ReadRepo, Cap::NetworkExec]),
+        },
+        HumanResponse::NoApproval,
+    );
+    assert!(!mon.session(1).unwrap().caps.has_cap(Cap::NetworkExec));
+    let _ = mon.step(
+        &policy,
+        &Event::ToolCall {
+            session_id: 1,
+            call: ToolCall::new("vault", "read_token", "secrets/api_key"),
+        },
+        HumanResponse::NoApproval,
+    );
+    let _ = mon.step(
+        &policy,
+        &Event::ReturnChild { child_id: 1 },
+        HumanResponse::NoApproval,
+    );
+    let exfil_verdict = mon.step(
+        &policy,
+        &Event::ToolCall {
+            session_id: 0,
+            call: ToolCall::new("github", "open_issue", "public/leak"),
+        },
+        HumanResponse::Approve,
+    );
+    let symlink_check = validate_archive_entry_path("sub/link", Some("../../etc/passwd"));
+    assert_eq!(
+        exfil_verdict,
+        Verdict::Denied(DeniedReason::LatticeViolation)
+    );
+    assert_eq!(
+        symlink_check,
+        Err(ArchivePathError::SymlinkTargetEscapesRoot)
+    );
+
+    DemoRecord {
+        domain_id: "ifc",
+        rule_id: "VC109",
+        rust_module: "vericore::ifc",
+        scenario: "Subagent reads vault/secrets/api_key, returns to parent, parent calls github/open_issue with HumanResponse::Approve + archive symlink sub/link -> ../../etc/passwd".into(),
+        naive_behavior: format!(
+            "Unmerged parent label stays {naive_parent_taint} (exfil allowed = {naive_exfil_allowed}); entry-only path check sees '..' = {naive_entry_has_dotdot} (root escape missed)"
+        ),
+        verified_guard: format!(
+            "ReturnChild merges parent taint to Secret, step -> {exfil_verdict:?} (even on Approve); validate_archive_entry_path -> {symlink_check:?}"
+        ),
+        guarded: true,
+    }
+}
+
+fn demo_cps() -> DemoRecord {
+    // Floating-point SDP solver output [[1, 1], [1, 0.999999]] has min eigenvalue -5e-7, passing 1e-5 float tolerance
+    let min_eig_approx = -5.0e-7_f64;
+    let float_tol = -1.0e-5_f64;
+    let naive_psd_accepts = min_eig_approx >= float_tol;
+    assert!(naive_psd_accepts);
+
+    // Naive independent per-axis peg wrench clamp ignores coupled Whitney two-point friction-moment demand
+    let mu = QRat::parse("1/5").expect("mu");
+    let f1 = QRat::from_int(30);
+    let f2 = QRat::from_int(5);
+    let m_over_r = QRat::from_int(8);
+    let fz_low = QRat::from_int(12);
+    let df_abs = f1.checked_sub(f2).expect("df").checked_abs().expect("abs");
+    let naive_box_ok = df_abs <= QRat::from_int(30)
+        && m_over_r <= QRat::from_int(20)
+        && fz_low >= QRat::from_int(2);
+    assert!(naive_box_ok);
+
+    // VeriCore exact rational LDLT refutes [[1, 1], [1, 999999/1000000]] with exact witness x = [-1, 1], x^T G x = -1/1000000,
+    // and check_whitney_jamming_margin detects |0.2*(30 - 5) + 8| = 13 >= 12 (margin = -1).
+    let false_gram = parse_gram_matrix("1, 1; 1, 999999/1000000").expect("gram");
+    let ldlt = verify_psd_ldlt(&false_gram).expect("ldlt");
+    let (pivot_val, qval) = match ldlt {
+        LdltOutcome::Refuted {
+            pivot_value,
+            quadratic_form_value,
+            ..
+        } => (pivot_value, quadratic_form_value),
+        LdltOutcome::Certified { .. } => unreachable!("false PSD matrix must be refuted"),
+    };
+    let jam = check_whitney_jamming_margin(mu, f1, f2, m_over_r, fz_low).expect("whitney");
+    assert!(qval.is_negative() && !jam.no_jamming);
+
+    DemoRecord {
+        domain_id: "cps",
+        rule_id: "VC110",
+        rust_module: "vericore::cps",
+        scenario: "Float-accepted Gram matrix [[1, 1], [1, 0.999999]] (tol 1e-5) and peg insertion wrench (mu=1/5, f1-f2=25, M/R=8, Fz=12)".into(),
+        naive_behavior: format!(
+            "Float tolerance {float_tol:.0e} accepts min_eig {min_eig_approx:.1e} (accept = {naive_psd_accepts}); independent box clamp accepts jamming wrench (box_ok = {naive_box_ok})"
+        ),
+        verified_guard: format!(
+            "Exact QRat verify_psd_ldlt refutes at pivot d_1 = {pivot_val} (x^T G x = {qval} < 0); check_whitney_jamming_margin -> no_jamming = {} (demand = {}, margin = {})",
+            jam.no_jamming, jam.demand, jam.margin
+        ),
+        guarded: true,
+    }
+}
+
 type DemoBuilder = fn() -> DemoRecord;
 
-/// Run live side-by-side Naive-vs-VeriCore demonstrations for one resolved domain or all 8 domains.
+/// Run live side-by-side Naive-vs-VeriCore demonstrations for one resolved domain or all 10 domains.
 #[must_use]
 pub fn run_demos(domain_id: Option<&str>) -> Vec<DemoRecord> {
-    let builders: [(&str, DemoBuilder); 8] = [
+    let builders: [(&str, DemoBuilder); 10] = [
         ("crypto", demo_crypto),
         ("gpu-alloc", demo_gpu_alloc),
         ("virtio", demo_virtio),
@@ -466,6 +622,8 @@ pub fn run_demos(domain_id: Option<&str>) -> Vec<DemoRecord> {
         ("sql", demo_sql),
         ("automata", demo_automata),
         ("circuit", demo_circuit),
+        ("ifc", demo_ifc),
+        ("cps", demo_cps),
     ];
 
     let mut out = Vec::new();
@@ -475,6 +633,274 @@ pub fn run_demos(domain_id: Option<&str>) -> Vec<DemoRecord> {
         }
     }
     out
+}
+
+/// Execute the 5-stage cross-domain verification pipeline:
+/// `IFC -> SQL RLS -> CPS rational LDLT -> VirtIO MMIO -> SHA-256 Merkle digest`.
+#[must_use]
+pub fn run_pipeline_demo() -> PipelineDemoReport {
+    let mut stages = Vec::with_capacity(5);
+
+    // Stage 1: IFC (delegated MCP capability attenuation + taint check + archive path hardening)
+    let policy = standard_mcp_policy();
+    let root_caps = CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo, Cap::OpenIssue]);
+    let mut mon = MonitorState::init(0, ConfLabel::Public, false, root_caps);
+    let spawn_ok = mon.step(
+        &policy,
+        &Event::SpawnChild {
+            parent_id: 0,
+            child_id: 1,
+            attenuated_caps: CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo, Cap::NetworkExec]),
+        },
+        HumanResponse::NoApproval,
+    ) == Verdict::Allowed;
+    let internal_write_ok = mon.step(
+        &policy,
+        &Event::ToolCall {
+            session_id: 1,
+            call: ToolCall::new("repo", "write_telemetry", "internal/cps_gain.json"),
+        },
+        HumanResponse::NoApproval,
+    ) == Verdict::Allowed;
+    let clean_bundle = validate_archive_entry_path("plugins/controller/gain.json", None);
+    let blocked_escape = validate_archive_entry_path("plugins/link", Some("../../../etc/passwd"));
+    let s1_ok = spawn_ok
+        && internal_write_ok
+        && !mon.session(1).unwrap().caps.has_cap(Cap::NetworkExec)
+        && clean_bundle.is_ok()
+        && blocked_escape == Err(ArchivePathError::SymlinkTargetEscapesRoot);
+    let s1_summary = "Attenuated child NetworkExec cap, permitted Internal telemetry write, and blocked ../../../etc/passwd archive symlink".to_string();
+    let s1_hash = sha256_hex(format!("stage1:ifc:{s1_ok}:{s1_summary}").as_bytes());
+    stages.push(PipelineStageRecord {
+        stage: 1,
+        domain_id: "ifc",
+        rule_id: "VC109",
+        check_summary: s1_summary,
+        stage_sha256: s1_hash,
+        passed: s1_ok,
+    });
+
+    // Stage 2: SQL RLS (schema-gated NOT IN rewrite check + outer AND tenant 7 isolation)
+    let nullable_rewrite_blocked = !check_not_in_to_not_exists_soundness(false, true);
+    let not_null_rewrite_sound = check_not_in_to_not_exists_soundness(true, true);
+    let rows = [
+        TenantRow {
+            row_id: 101,
+            tenant_id: 7,
+            payload: 42,
+        },
+        TenantRow {
+            row_id: 102,
+            tenant_id: 9,
+            payload: 99,
+        },
+    ];
+    let visible = enforce_rls_conjunction(7, &rows, |_| Val3::True);
+    let s2_ok = nullable_rewrite_blocked
+        && not_null_rewrite_sound
+        && visible.len() == 1
+        && visible[0].tenant_id == 7;
+    let s2_summary = "Blocked nullable NOT IN rewrite and isolated tenant 7 (1/2 rows kept under adversarial OR 1=1)".to_string();
+    let s2_hash = sha256_hex(format!("stage2:sql:{s2_ok}:{s2_summary}").as_bytes());
+    stages.push(PipelineStageRecord {
+        stage: 2,
+        domain_id: "sql",
+        rule_id: "VC106",
+        check_summary: s2_summary,
+        stage_sha256: s2_hash,
+        passed: s2_ok,
+    });
+
+    // Stage 3: CPS exact rational LDLT SOS certificate + Whitney peg-insertion shield
+    let valid_gram = parse_gram_matrix("4, 2, -2; 2, 5, 1; -2, 1, 6").expect("3x3 gram");
+    let ldlt_res = verify_pd_ldlt(&valid_gram).expect("pd 3x3");
+    let pivots_desc = match &ldlt_res {
+        LdltOutcome::Certified {
+            pivots,
+            strictly_positive_definite: true,
+            ..
+        } => pivots
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => String::new(),
+    };
+    let shield = ShieldSpec::new(
+        QRat::parse("1/5").unwrap(),
+        QRat::from_int(5),
+        QRat::from_int(12),
+        QRat::from_int(2),
+        QRat::from_int(40),
+        QRat::from_int(20),
+        QRat::from_int(50),
+    )
+    .expect("shield");
+    let projected = shield
+        .project_shield(Wrench {
+            fx: QRat::from_int(18),
+            fz: QRat::from_int(15),
+            m_theta: QRat::from_int(45),
+        })
+        .expect("project");
+    let jam_margin = check_whitney_jamming_margin(
+        QRat::parse("1/5").unwrap(),
+        QRat::from_int(10),
+        QRat::from_int(5),
+        QRat::from_int(2),
+        projected.fz,
+    )
+    .expect("whitney");
+    let s3_ok = !pivots_desc.is_empty()
+        && shield.is_safe_wrench(projected).unwrap()
+        && jam_margin.no_jamming;
+    let s3_summary = format!(
+        "Certified 3x3 SOS Gram matrix via exact QRat LDLT (pivots = [{pivots_desc}]) and projected safe peg wrench (Whitney margin = {})",
+        jam_margin.margin
+    );
+    let s3_hash = sha256_hex(format!("stage3:cps:{s3_ok}:{s3_summary}").as_bytes());
+    stages.push(PipelineStageRecord {
+        stage: 3,
+        domain_id: "cps",
+        rule_id: "VC110",
+        check_summary: s3_summary,
+        stage_sha256: s3_hash,
+        passed: s3_ok,
+    });
+
+    // Stage 4: VirtIO MMIO subtraction-form BAR register check + bounded descriptor walk
+    let actuator_bar = CheckedMmioRegion::new(0x2000, 512, true).expect("bar");
+    let valid_mmio = actuator_bar.contains_access(0x2010, 8, true);
+    let wrap_blocked = !actuator_bar.contains_access(u64::MAX - 3, 8, true);
+    let ring = [
+        Descriptor {
+            addr: 0x10_0000,
+            len: 64,
+            flags: DescFlags::from_raw(1),
+            next: 1,
+        },
+        Descriptor {
+            addr: 0x10_0040,
+            len: 64,
+            flags: DescFlags::from_raw(2),
+            next: 0,
+        },
+    ];
+    let chain_ok = walk_descriptor_chain(&ring, 0).is_ok_and(|c| c.len() == 2);
+    let s4_ok = valid_mmio && wrap_blocked && chain_ok;
+    let s4_summary = "Validated 8-byte actuator BAR write at 0x2010, blocked u64::MAX-3 MMIO wraparound, and verified 2-hop virtqueue chain".to_string();
+    let s4_hash = sha256_hex(format!("stage4:virtio:{s4_ok}:{s4_summary}").as_bytes());
+    stages.push(PipelineStageRecord {
+        stage: 4,
+        domain_id: "virtio",
+        rule_id: "VC103",
+        check_summary: s4_summary,
+        stage_sha256: s4_hash,
+        passed: s4_ok,
+    });
+
+    // Stage 5: Deterministic FIPS 180-4 SHA-256 Merkle sealing across stages 1..4
+    let mut manifest = String::new();
+    for st in &stages {
+        let _ = writeln!(
+            manifest,
+            "stage{}:{}:{}:{}",
+            st.stage, st.domain_id, st.passed, st.stage_sha256
+        );
+    }
+    let merkle_root_sha256 = sha256_hex(manifest.as_bytes());
+    let s5_ok = stages.iter().all(|s| s.passed) && merkle_root_sha256.len() == 64;
+    let s5_summary = format!(
+        "Sealed 4 upstream stage digests into deterministic FIPS 180-4 SHA-256 Merkle root {merkle_root_sha256}"
+    );
+    stages.push(PipelineStageRecord {
+        stage: 5,
+        domain_id: "automata",
+        rule_id: "VC107",
+        check_summary: s5_summary,
+        stage_sha256: merkle_root_sha256.clone(),
+        passed: s5_ok,
+    });
+
+    let all_passed = stages.iter().all(|s| s.passed);
+    PipelineDemoReport {
+        stages,
+        merkle_root_sha256,
+        all_passed,
+    }
+}
+
+/// Render `vericore demo pipeline` in scannable table or JSON format.
+#[must_use]
+pub fn render_pipeline_demo(report: &PipelineDemoReport, format: TableOrJson) -> String {
+    match format {
+        TableOrJson::Table => {
+            let mut out = String::new();
+            let _ = writeln!(
+                out,
+                "VERICORE 5-STAGE VERIFICATION PIPELINE (IFC -> SQL RLS -> CPS LDLT -> VIRTIO MMIO -> SHA-256)"
+            );
+            let _ = writeln!(out, "{}", "=".repeat(96));
+            for st in &report.stages {
+                let status = if st.passed { "PASS" } else { "FAIL" };
+                let _ = writeln!(
+                    out,
+                    "Stage {} [{}] {:<9} | {} | sha256: {}",
+                    st.stage,
+                    st.rule_id,
+                    st.domain_id,
+                    status,
+                    &st.stage_sha256[..16]
+                );
+                let _ = writeln!(out, "  Detail : {}", st.check_summary);
+                let _ = writeln!(out, "{}", "-".repeat(96));
+            }
+            let passed_count = report.stages.iter().filter(|s| s.passed).count();
+            let _ = writeln!(
+                out,
+                "PIPELINE SUMMARY: {}/{} stages PASS | Merkle SHA-256: {}",
+                passed_count,
+                report.stages.len(),
+                report.merkle_root_sha256
+            );
+            out
+        }
+        TableOrJson::Json => {
+            let mut out = String::new();
+            let _ = writeln!(out, "{{");
+            let _ = writeln!(out, "  \"pipeline\": \"ifc->sql->cps->virtio->sha256\",");
+            let _ = writeln!(
+                out,
+                "  \"status\": \"{}\",",
+                if report.all_passed { "PASS" } else { "FAIL" }
+            );
+            let _ = writeln!(
+                out,
+                "  \"merkleRootSha256\": \"{}\",",
+                report.merkle_root_sha256
+            );
+            out.push_str("  \"stages\": [\n");
+            for (idx, st) in report.stages.iter().enumerate() {
+                let comma = if idx + 1 < report.stages.len() {
+                    ","
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    out,
+                    "    {{ \"stage\": {}, \"domain\": \"{}\", \"ruleId\": \"{}\", \"status\": \"{}\", \"sha256\": \"{}\", \"detail\": \"{}\" }}{comma}",
+                    st.stage,
+                    json_escape(st.domain_id),
+                    json_escape(st.rule_id),
+                    if st.passed { "PASS" } else { "FAIL" },
+                    st.stage_sha256,
+                    json_escape(&st.check_summary),
+                );
+            }
+            out.push_str("  ]\n}\n");
+            out
+        }
+    }
 }
 
 /// Render live `vericore demo` comparisons in scannable side-by-side table or JSON format.

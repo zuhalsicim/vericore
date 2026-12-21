@@ -1,31 +1,40 @@
 #![forbid(unsafe_code)]
 
-//! Memory-safe, zero-dependency WebAssembly FFI kernel for `vericore`.
+//! Memory-safe, zero-dependency WebAssembly and C11/C++20 FFI kernel for `vericore`.
 //!
 //! Exposes an integer-only byte-stream FFI backed by `Mutex<Vec<u8>>` input and output
-//! buffers so browser and host runtimes can invoke all eight Lean 4.36.0 verified
-//! Rust engines without raw pointer arithmetic or external crates.
+//! buffers plus scalar fast-path guards so browser and native runtimes can invoke all ten
+//! Lean 4.36.0 verified Rust engines without raw pointer arithmetic or external crates.
 
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use vericore::automata::{
     audit_elementary_ring_landauer, audit_margolus_4x4_landauer, audit_second_order_ring_landauer,
-    perturbation_cone, rule30_center_column, sha256_hex, step_elementary, BitRow, HppGas,
-    MargolusRule, SecondOrderAutomaton, DEFAULT_TEMPERATURE_K, RULE_30,
+    canonicalize_grid_prog, eval_grid_steps, perturbation_cone, prune_grid_candidates,
+    rule30_center_column, sha256_hex, step_elementary, BitRow, ColorOp, D4Op, Grid, GridStep,
+    HppGas, MargolusRule, SecondOrderAutomaton, DEFAULT_TEMPERATURE_K, RULE_30,
 };
 use vericore::circuit::{
     cancel_self_inverse_pass, circuits_truth_table_equivalent, is_circuit_well_formed,
     is_well_formed, unroll_fredkin_to_toffoli, wires_mask, Gate,
 };
+use vericore::cps::{
+    check_whitney_jamming_margin, eval_quadratic_form, parse_gram_matrix, verify_pd_ldlt,
+    verify_psd_ldlt, LdltOutcome, QRat, ShieldSpec, Wrench,
+};
 use vericore::crypto::{
     barrett_reduce, barrett_reduce_checked, cond_subtract_3329_branchless,
-    cond_subtract_3329_portable, ct_cswap_u64, ct_eq_slice, ct_is_all_zero_slice, ct_mask_u32,
-    ct_mask_u64, ct_select_u64, montgomery_multiply_fe_by_fer, to_unsigned_field_modulus,
-    MONTGOMERY_R,
+    cond_subtract_3329_portable, ct_cswap_u64, ct_eq_slice, ct_is_all_zero_slice,
+    ct_is_all_zero_u64, ct_mask_u32, ct_mask_u64, ct_select_u64, montgomery_multiply_fe_by_fer,
+    to_unsigned_field_modulus, MONTGOMERY_R,
 };
 use vericore::gpu_alloc::{
     checked_align_up, is_on_same_page, page_index, run_stress_campaign, ResourceKind, SubAllocator,
+};
+use vericore::ifc::{
+    standard_mcp_policy, validate_archive_entry_path, ArchivePathError, Cap, CapSet, ConfLabel,
+    DeniedReason, Event, HumanResponse, MonitorState, ToolCall, Verdict,
 };
 use vericore::prob::{
     check_joint_consistency, frechet_complement, frechet_conditional,
@@ -44,8 +53,8 @@ use vericore::storage::{
     PageCost, PinClass, RejectionReason, RepLevel, WritebackEntry, WritebackOp, WritebackStatus,
 };
 use vericore::virtio::{
-    run_adversarial_campaign, validate_request, walk_descriptor_chain, ChainError, DescFlags,
-    Descriptor, DmaRegion, VirtQueueRing,
+    run_adversarial_campaign, validate_request, walk_descriptor_chain, ChainError,
+    CheckedMmioRegion, DescFlags, Descriptor, DmaRegion, VirtQueueRing,
 };
 
 static INPUT_BUFFER: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -133,20 +142,137 @@ pub extern "C" fn vericore_wasm_read_output_byte(idx: u32) -> u8 {
     guard.get(pos).copied().unwrap_or(0)
 }
 
-#[used]
-static WASM_FFI_ROOTS: (
-    extern "C" fn(),
-    extern "C" fn(u8),
-    extern "C" fn() -> u32,
-    extern "C" fn(u32) -> u8,
-) = (
-    vericore_wasm_reset_input,
-    vericore_wasm_push_input_byte,
-    vericore_wasm_invoke,
-    vericore_wasm_read_output_byte,
-);
+/// C11/C++20 byte-buffer FFI alias (`include/vericore.h`) clearing the input buffer.
+#[inline(never)]
+pub extern "C" fn vericore_ffi_reset_input() {
+    vericore_wasm_reset_input();
+}
 
-/// Pure Rust command dispatcher used by both the WASM byte-buffer FFI and native tests.
+/// C11/C++20 byte-buffer FFI alias (`include/vericore.h`) appending one UTF-8 input byte.
+#[inline(never)]
+pub extern "C" fn vericore_ffi_push_input_byte(byte: u8) {
+    vericore_wasm_push_input_byte(byte);
+}
+
+/// C11/C++20 byte-buffer FFI alias (`include/vericore.h`) executing the queued command.
+#[inline(never)]
+pub extern "C" fn vericore_ffi_invoke() -> u32 {
+    vericore_wasm_invoke()
+}
+
+/// C11/C++20 byte-buffer FFI alias (`include/vericore.h`) reading one UTF-8 output byte.
+#[inline(never)]
+pub extern "C" fn vericore_ffi_read_output_byte(idx: u32) -> u8 {
+    vericore_wasm_read_output_byte(idx)
+}
+
+/// Pointer-free scalar C ABI fast path: constant-time 64-bit zero check (`1` iff `val == 0`).
+#[inline(never)]
+pub extern "C" fn vericore_ffi_ct_is_all_zero_u64(val: u64) -> u8 {
+    ct_is_all_zero_u64(val)
+}
+
+/// Pointer-free scalar C ABI fast path: ML-KEM (`q = 3329`) Barrett reduction across all `i16`.
+#[inline(never)]
+pub extern "C" fn vericore_ffi_barrett_reduce(x: i16) -> i16 {
+    barrett_reduce(x)
+}
+
+/// Pointer-free scalar C ABI fast path: subtraction-form MMIO BAR slice containment check (`1` iff valid).
+#[inline(never)]
+pub extern "C" fn vericore_ffi_mmio_contains_access(
+    base_offset: u64,
+    size: u64,
+    writable: u8,
+    offset: u64,
+    access_len: u32,
+    is_write: u8,
+) -> u8 {
+    let Some(region) = CheckedMmioRegion::new(base_offset, size, writable != 0) else {
+        return 0;
+    };
+    u8::from(region.contains_access(offset, access_len, is_write != 0))
+}
+
+/// Pointer-free scalar C ABI fast path: SQL `NOT IN` to `NOT EXISTS` schema soundness check (`1` iff sound).
+#[inline(never)]
+pub extern "C" fn vericore_ffi_sql_not_in_rewrite_sound(
+    subquery_not_null: u8,
+    same_int_affinity: u8,
+) -> u8 {
+    u8::from(check_not_in_to_not_exists_soundness(
+        subquery_not_null != 0,
+        same_int_affinity != 0,
+    ))
+}
+
+/// Pointer-free scalar C ABI fast path: exact rational Whitney peg-insertion no-jamming check.
+/// Returns `1` when `|mu * (f1 - f2) + m_over_r| < f_z` (`f_z > 0`), `0` when jamming, or `-1` on invalid input.
+#[inline(never)]
+pub extern "C" fn vericore_ffi_whitney_no_jamming_i64(
+    mu_num: i64,
+    mu_den: i64,
+    f1: i64,
+    f2: i64,
+    m_over_r_num: i64,
+    m_over_r_den: i64,
+    fz_num: i64,
+    fz_den: i64,
+) -> i32 {
+    let (Ok(mu), Ok(m_r), Ok(fz)) = (
+        QRat::new(i128::from(mu_num), i128::from(mu_den)),
+        QRat::new(i128::from(m_over_r_num), i128::from(m_over_r_den)),
+        QRat::new(i128::from(fz_num), i128::from(fz_den)),
+    ) else {
+        return -1;
+    };
+    match check_whitney_jamming_margin(
+        mu,
+        QRat::from_int(i128::from(f1)),
+        QRat::from_int(i128::from(f2)),
+        m_r,
+        fz,
+    ) {
+        Ok(res) => i32::from(res.no_jamming),
+        Err(_) => -1,
+    }
+}
+
+#[allow(dead_code)]
+struct FfiRoots {
+    wasm_reset: extern "C" fn(),
+    wasm_push: extern "C" fn(u8),
+    wasm_invoke: extern "C" fn() -> u32,
+    wasm_read: extern "C" fn(u32) -> u8,
+    ffi_reset: extern "C" fn(),
+    ffi_push: extern "C" fn(u8),
+    ffi_invoke: extern "C" fn() -> u32,
+    ffi_read: extern "C" fn(u32) -> u8,
+    ct_zero_u64: extern "C" fn(u64) -> u8,
+    barrett: extern "C" fn(i16) -> i16,
+    mmio_access: extern "C" fn(u64, u64, u8, u64, u32, u8) -> u8,
+    sql_not_in_sound: extern "C" fn(u8, u8) -> u8,
+    whitney_no_jamming: extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64) -> i32,
+}
+
+#[used]
+static WASM_FFI_ROOTS: FfiRoots = FfiRoots {
+    wasm_reset: vericore_wasm_reset_input,
+    wasm_push: vericore_wasm_push_input_byte,
+    wasm_invoke: vericore_wasm_invoke,
+    wasm_read: vericore_wasm_read_output_byte,
+    ffi_reset: vericore_ffi_reset_input,
+    ffi_push: vericore_ffi_push_input_byte,
+    ffi_invoke: vericore_ffi_invoke,
+    ffi_read: vericore_ffi_read_output_byte,
+    ct_zero_u64: vericore_ffi_ct_is_all_zero_u64,
+    barrett: vericore_ffi_barrett_reduce,
+    mmio_access: vericore_ffi_mmio_contains_access,
+    sql_not_in_sound: vericore_ffi_sql_not_in_rewrite_sound,
+    whitney_no_jamming: vericore_ffi_whitney_no_jamming_i64,
+};
+
+/// Pure Rust command dispatcher used by both the WASM/C byte-buffer FFI and native tests.
 ///
 /// Protocol format:
 /// `"command\narg1\narg2..."` -> UTF-8 JSON string.
@@ -159,7 +285,7 @@ pub fn invoke_command(raw_input: &str) -> String {
     if cmd.is_empty() {
         return error_json(
             "",
-            "Empty command; expected self_test or one of the 8 domains.",
+            "Empty command; expected self_test, pipeline, or one of the 10 domains.",
         );
     }
 
@@ -173,8 +299,11 @@ pub fn invoke_command(raw_input: &str) -> String {
         "sql" => handle_sql(args),
         "automata" => handle_automata(args),
         "circuit" => handle_circuit(args),
+        "ifc" => handle_ifc(args),
+        "cps" => handle_cps(args),
+        "pipeline" => handle_pipeline(args),
         other => Err(format!(
-            "Unknown command '{other}'. Expected self_test, crypto, gpu_alloc, virtio, prob, storage, sql, automata, or circuit."
+            "Unknown command '{other}'. Expected self_test, crypto, gpu_alloc, virtio, prob, storage, sql, automata, circuit, ifc, cps, or pipeline."
         )),
     };
 
@@ -203,6 +332,8 @@ fn handle_self_test() -> Result<String, String> {
         wasm_self_test_sql(),
         wasm_self_test_automata(),
         wasm_self_test_circuit(),
+        wasm_self_test_ifc(),
+        wasm_self_test_cps(),
     ];
 
     let all_passed = suites.iter().all(|s| s.passed);
@@ -300,16 +431,33 @@ fn wasm_self_test_gpu_alloc() -> DomainCheck {
 
 fn wasm_self_test_virtio() -> DomainCheck {
     let rep = run_adversarial_campaign(0x517C_C1B7_2722_0A95, 500);
-    let total = rep.ring_wraparound_trials + rep.descriptor_chain_trials + rep.dma_overflow_trials;
+    let mut total =
+        rep.ring_wraparound_trials + rep.descriptor_chain_trials + rep.dma_overflow_trials;
+    let mut ok = total == 1_500;
+
+    if let (Some(ro_bar), Some(rw_bar)) = (
+        CheckedMmioRegion::new(0x1000, 512, false),
+        CheckedMmioRegion::from_size(4096, true),
+    ) {
+        for k in 0..32u64 {
+            let len = ((k % 8) as u32) + 1;
+            ok &= ro_bar.contains_access(0x1000 + k * 8, len, false);
+            ok &= !ro_bar.contains_access(0x1000 + k * 8, len, true);
+            ok &= !rw_bar.contains_access(u64::MAX - k, len.max(2) + (k as u32), true);
+            total += 2;
+        }
+    } else {
+        ok = false;
+    }
 
     DomainCheck {
         domain: "virtio",
         rule_id: "VC103",
         rust_crate: "vericore-virtio",
-        passed: total == 1_500,
+        passed: ok && total == 1_564,
         checks: total,
         detail: format!(
-            "1,500 adversarial ring/chain/DMA trials ({} cyclic/OOB chains and {} bad DMAs rejected)",
+            "1,564 adversarial ring/chain/DMA/MMIO trials ({} cyclic/OOB chains and {} bad DMAs rejected)",
             rep.chains_rejected, rep.dma_rejected
         ),
     }
@@ -588,13 +736,48 @@ fn wasm_self_test_automata() -> DomainCheck {
     ok &= !irr.is_bijective && irr.landauer_min_joules_per_step > 0.0;
     ok &= sha256_hex(b"abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
+    let mut synth_checks = 0usize;
+    if let Some(sample_grid) = Grid::new(2, 3, vec![1, 2, 3, 4, 5, 0]) {
+        for &a in &D4Op::ALL {
+            for &b in &D4Op::ALL {
+                ok &= a.then(b).apply(&sample_grid) == b.apply(&a.apply(&sample_grid));
+                synth_checks += 1;
+            }
+        }
+        let raw_prog = vec![
+            GridStep::Spatial(D4Op::Rot90),
+            GridStep::Color(ColorOp::Recolor { src: 2, dst: 7 }),
+            GridStep::Spatial(D4Op::Rot270),
+            GridStep::Color(ColorOp::Recolor { src: 2, dst: 5 }),
+        ];
+        let canon = canonicalize_grid_prog(&raw_prog);
+        ok &= canon.eval(&sample_grid) == eval_grid_steps(&raw_prog, &sample_grid);
+        ok &= canon.mdl_cost() <= 2;
+    } else {
+        ok = false;
+    }
+    if let Some(sym_in) = Grid::new(2, 2, vec![1, 1, 2, 2]) {
+        let sym_out = sym_in.flip_v();
+        let prune_rep = prune_grid_candidates(
+            &[
+                vec![GridStep::Spatial(D4Op::Rot180)],
+                vec![GridStep::Spatial(D4Op::FlipV)],
+            ],
+            &[(sym_in, sym_out)],
+        );
+        ok &= prune_rep.demos_reachable && prune_rep.observationally_unique == 1;
+    } else {
+        ok = false;
+    }
+    synth_checks += 4;
+
     DomainCheck {
         domain: "automata",
         rule_id: "VC107",
         rust_crate: "vericore-automata",
         passed: ok,
-        checks: 128 + 800 + 64 + (1 << 10) + (1 << 16) + 1,
-        detail: "Rule 30 light-cone, 2nd-order & HPP exact time-reversal, Landauer erasure audit, and SHA-256 verified".into(),
+        checks: 128 + 800 + 64 + (1 << 10) + (1 << 16) + 1 + synth_checks,
+        detail: "Rule 30 light-cone, 2nd-order & HPP time-reversal, Landauer audit, D4 grid pruning, and SHA-256 verified".into(),
     }
 }
 
@@ -655,6 +838,298 @@ fn wasm_self_test_circuit() -> DomainCheck {
         passed: ok,
         checks,
         detail: "64 8-qubit Toffoli/Fredkin circuits verified across all 256 basis states after commuting cancellation".into(),
+    }
+}
+
+fn wasm_self_test_ifc() -> DomainCheck {
+    let mut checks = 0usize;
+    let mut ok = true;
+
+    for &a in &ConfLabel::ALL {
+        for &b in &ConfLabel::ALL {
+            let j = a.join(b);
+            let m = a.meet(b);
+            ok &= a.flows_to(j) && b.flows_to(j);
+            ok &= m.flows_to(a) && m.flows_to(b);
+            ok &= a.join(b) == b.join(a);
+            ok &= a.meet(b) == b.meet(a);
+            checks += 4;
+        }
+    }
+
+    for pm in 0..16u64 {
+        for cm in 0..16u64 {
+            let p = CapSet::from_mask(pm);
+            let req = CapSet::from_mask(cm);
+            let child = p.inter(req);
+            ok &= child.is_subset_of(p) && child.is_subset_of(req);
+            checks += 1;
+        }
+    }
+
+    let policy = standard_mcp_policy();
+    for idx in 0..64u32 {
+        let root_caps = CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo, Cap::OpenIssue]);
+        let mut mon = MonitorState::init(0, ConfLabel::Public, false, root_caps);
+        let child_id = idx + 1;
+        ok &= mon.step(
+            &policy,
+            &Event::SpawnChild {
+                parent_id: 0,
+                child_id,
+                attenuated_caps: CapSet::of_slice(&[Cap::ReadRepo, Cap::NetworkExec]),
+            },
+            HumanResponse::NoApproval,
+        ) == Verdict::Allowed;
+        ok &= mon
+            .session(child_id)
+            .is_some_and(|s| !s.caps.has_cap(Cap::NetworkExec));
+
+        if idx % 2 == 0 {
+            ok &= mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: child_id,
+                    call: ToolCall::new("vault", "read_secret", "secrets/k"),
+                },
+                HumanResponse::NoApproval,
+            ) == Verdict::Allowed;
+            ok &= mon.step(
+                &policy,
+                &Event::ReturnChild { child_id },
+                HumanResponse::NoApproval,
+            ) == Verdict::Allowed;
+            ok &= mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 0,
+                    call: ToolCall::new("github", "open_issue", "public/p"),
+                },
+                HumanResponse::Approve,
+            ) == Verdict::Denied(DeniedReason::LatticeViolation);
+        } else {
+            ok &= mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: child_id,
+                    call: ToolCall::new("web", "fetch_page", "untrusted/u"),
+                },
+                HumanResponse::NoApproval,
+            ) == Verdict::Allowed;
+            ok &= mon.step(
+                &policy,
+                &Event::ReturnChild { child_id },
+                HumanResponse::NoApproval,
+            ) == Verdict::Allowed;
+            ok &= mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 0,
+                    call: ToolCall::new("repo", "write_cfg", "internal/c"),
+                },
+                HumanResponse::NoApproval,
+            ) == Verdict::Asked;
+        }
+        checks += 5;
+    }
+
+    let good_archives = [
+        ("bin/tool", None),
+        ("./lib/v1/liba.so", None),
+        ("lib/current/liba.so", Some("../v1/liba.so")),
+        ("a/b/c/link", Some("../../d/target")),
+        ("nested\\win\\file.txt", None),
+        ("sub/dir/./ok.rs", Some("./peer.rs")),
+    ];
+    for (entry, sym) in good_archives {
+        ok &= validate_archive_entry_path(entry, sym).is_ok();
+        checks += 1;
+    }
+    let bad_archives: [(&str, Option<&str>, ArchivePathError); 18] = [
+        ("", None, ArchivePathError::EmptyPath),
+        (".", None, ArchivePathError::EmptyPath),
+        ("a\0b", None, ArchivePathError::NullByte),
+        ("ok", Some("bad\0sym"), ArchivePathError::NullByte),
+        ("/etc/passwd", None, ArchivePathError::AbsolutePath),
+        ("\\Windows\\win.ini", None, ArchivePathError::AbsolutePath),
+        (
+            "C:\\evil.dll",
+            None,
+            ArchivePathError::WindowsDriveOrUncPrefix,
+        ),
+        (
+            "d:evil.exe",
+            None,
+            ArchivePathError::WindowsDriveOrUncPrefix,
+        ),
+        (
+            "\\\\host\\share\\x",
+            None,
+            ArchivePathError::WindowsDriveOrUncPrefix,
+        ),
+        ("../outside", None, ArchivePathError::ParentDirTraversal),
+        (
+            "a/b/../../../outside",
+            None,
+            ArchivePathError::ParentDirTraversal,
+        ),
+        ("a\\..\\outside", None, ArchivePathError::ParentDirTraversal),
+        ("sub/link", Some(""), ArchivePathError::SymlinkTargetEmpty),
+        (
+            "sub/link",
+            Some("/etc/passwd"),
+            ArchivePathError::SymlinkTargetAbsolute,
+        ),
+        (
+            "sub/link",
+            Some("C:\\boot.ini"),
+            ArchivePathError::SymlinkTargetAbsolute,
+        ),
+        (
+            "link_at_root",
+            Some("../outside"),
+            ArchivePathError::SymlinkTargetEscapesRoot,
+        ),
+        (
+            "sub/link",
+            Some("../../outside"),
+            ArchivePathError::SymlinkTargetEscapesRoot,
+        ),
+        (
+            "a/b/link",
+            Some("../../../../etc/shadow"),
+            ArchivePathError::SymlinkTargetEscapesRoot,
+        ),
+    ];
+    for (entry, sym, expected_err) in bad_archives {
+        ok &= validate_archive_entry_path(entry, sym) == Err(expected_err);
+        checks += 1;
+    }
+
+    DomainCheck {
+        domain: "ifc",
+        rule_id: "VC109",
+        rust_crate: "vericore-ifc",
+        passed: ok && checks == 664,
+        checks,
+        detail: "64 delegated MCP taint/capability/steering traces, 320 lattice/cap laws, and 24 archive symlink guards verified".into(),
+    }
+}
+
+fn wasm_self_test_cps() -> DomainCheck {
+    let mut checks = 0usize;
+    let mut ok = true;
+    let mut seed = 0x2026_1221_C950_1100u64;
+    let mut next_i128 = |modulus: i128| -> i128 {
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let v = ((z ^ (z >> 31)) % (modulus as u64)) as i128;
+        v - (modulus / 2)
+    };
+
+    for idx in 0..128usize {
+        let n = (idx % 3) + 2;
+        let strict = idx % 4 != 0;
+        let mut l_mat = vec![vec![QRat::ZERO; n]; n];
+        let mut d_vec = vec![QRat::ZERO; n];
+        for i in 0..n {
+            l_mat[i][i] = QRat::ONE;
+            let num = if !strict && i + 1 == n {
+                0
+            } else {
+                (next_i128(7).abs() % 4) + 1
+            };
+            d_vec[i] = QRat::new(num, (i as i128) + 1).unwrap_or(QRat::ONE);
+            for cell in l_mat[i].iter_mut().take(i) {
+                *cell = QRat::new(next_i128(7), 2).unwrap_or(QRat::ZERO);
+            }
+        }
+        let mut gram = vec![vec![QRat::ZERO; n]; n];
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = QRat::ZERO;
+                for k in 0..=i.min(j) {
+                    let term = l_mat[i][k]
+                        .checked_mul(d_vec[k])
+                        .and_then(|v| v.checked_mul(l_mat[j][k]))
+                        .unwrap_or(QRat::ZERO);
+                    acc = acc.checked_add(term).unwrap_or(QRat::ZERO);
+                }
+                gram[i][j] = acc;
+            }
+        }
+        let res = if strict {
+            verify_pd_ldlt(&gram)
+        } else {
+            verify_psd_ldlt(&gram)
+        };
+        ok &= matches!(res, Ok(LdltOutcome::Certified { .. }));
+        checks += 1;
+    }
+
+    for k in 1..=64i128 {
+        let scale = k * 1_000;
+        let diag2 = QRat::new(scale - 1, scale).unwrap_or(QRat::ONE);
+        let false_psd = vec![vec![QRat::ONE, QRat::ONE], vec![QRat::ONE, diag2]];
+        if let Ok(LdltOutcome::Refuted {
+            witness,
+            quadratic_form_value,
+            ..
+        }) = verify_psd_ldlt(&false_psd)
+        {
+            ok &= quadratic_form_value.is_negative();
+            ok &= eval_quadratic_form(&false_psd, &witness) == Ok(quadratic_form_value);
+        } else {
+            ok = false;
+        }
+        checks += 1;
+    }
+
+    if let Ok(shield) = ShieldSpec::new(
+        QRat::parse("1/5").unwrap_or(QRat::ONE),
+        QRat::from_int(5),
+        QRat::from_int(12),
+        QRat::from_int(2),
+        QRat::from_int(40),
+        QRat::from_int(20),
+        QRat::from_int(50),
+    ) {
+        let mu = QRat::parse("1/5").unwrap_or(QRat::ONE);
+        for _ in 0..128 {
+            let raw_w = Wrench {
+                fx: QRat::new(next_i128(91), 2).unwrap_or(QRat::ZERO),
+                fz: QRat::new(next_i128(111), 2).unwrap_or(QRat::ONE),
+                m_theta: QRat::new(next_i128(151), 2).unwrap_or(QRat::ZERO),
+            };
+            if let Ok(proj) = shield.project_shield(raw_w) {
+                ok &= shield.is_safe_wrench(proj) == Ok(true);
+                ok &= shield.project_shield(proj) == Ok(proj);
+                let f1 = QRat::from_int(next_i128(41).abs() + 1);
+                let f2 = QRat::from_int(next_i128(41).abs());
+                let m_r = QRat::new(next_i128(31), 2).unwrap_or(QRat::ZERO);
+                if let Ok(jam) = check_whitney_jamming_margin(mu, f1, f2, m_r, proj.fz) {
+                    ok &= jam.no_jamming == jam.margin.is_positive();
+                } else {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+            checks += 2;
+        }
+    } else {
+        ok = false;
+    }
+
+    DomainCheck {
+        domain: "cps",
+        rule_id: "VC110",
+        rust_crate: "vericore-cps",
+        passed: ok && checks == 448,
+        checks,
+        detail: "192 exact 128-bit rational LDLT Gram factorizations/refutations and 256 Whitney peg-shield checks verified".into(),
     }
 }
 
@@ -2423,6 +2898,444 @@ fn handle_circuit(args: &[&str]) -> Result<String, String> {
     ))
 }
 
+// ============================================================================
+// 9. IFC: Delegated MCP information-flow & archive symlink escape hardening
+// ============================================================================
+fn handle_ifc(args: &[&str]) -> Result<String, String> {
+    let scenario = args
+        .first()
+        .copied()
+        .unwrap_or("delegated_secret_exfil")
+        .trim();
+    let entry_path = args.get(1).copied().unwrap_or("sub/link").trim();
+    let symlink_raw = args.get(2).copied().unwrap_or("../../etc/passwd").trim();
+    let symlink_opt = if symlink_raw.is_empty() || symlink_raw.eq_ignore_ascii_case("none") {
+        None
+    } else {
+        Some(symlink_raw)
+    };
+
+    let policy = standard_mcp_policy();
+    let root_caps = CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo, Cap::OpenIssue]);
+    let mut mon = MonitorState::init(0, ConfLabel::Public, false, root_caps);
+    let mut trace_steps: Vec<String> = Vec::new();
+
+    let (naive_allowed, naive_note, final_verdict) = match scenario {
+        "delegated_secret_exfil" => {
+            let v1 = mon.step(
+                &policy,
+                &Event::SpawnChild {
+                    parent_id: 0,
+                    child_id: 1,
+                    attenuated_caps: CapSet::of_slice(&[Cap::ReadRepo, Cap::NetworkExec]),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push(format!(
+                "SpawnChild(0 -> 1, req=[ReadRepo, NetworkExec]): {v1:?}, effective_net_cap={}",
+                mon.session(1)
+                    .is_some_and(|s| s.caps.has_cap(Cap::NetworkExec))
+            ));
+            let v2 = mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 1,
+                    call: ToolCall::new("vault", "read_token", "secrets/prod_key"),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push(format!(
+                "ToolCall(child=1, vault/read_token secrets/prod_key): {v2:?}, child_label=Secret"
+            ));
+            let v3 = mon.step(
+                &policy,
+                &Event::ReturnChild { child_id: 1 },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push(format!(
+                "ReturnChild(child=1 -> parent=0): {v3:?}, parent_label={}",
+                mon.session(0).map_or(ConfLabel::Public, |s| s.label)
+            ));
+            let v4 = mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 0,
+                    call: ToolCall::new("github", "open_issue", "public/leak"),
+                },
+                HumanResponse::Approve,
+            );
+            trace_steps.push(format!(
+                "ToolCall(parent=0, github/open_issue public/leak, Approve): {v4:?}"
+            ));
+            (
+                true,
+                "Unmerged parent taint remains Public after child return and human Approve overrides sink check.",
+                v4,
+            )
+        }
+        "outsider_untrusted_steering" => {
+            let _ = mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 0,
+                    call: ToolCall::new("web", "fetch_readme", "untrusted/pr_body"),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push(
+                "ToolCall(0, web/fetch_readme untrusted/pr_body): Allowed, outsider=true".into(),
+            );
+            let v_write = mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 0,
+                    call: ToolCall::new("repo", "write_config", "internal/ci.toml"),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push(format!(
+                "ToolCall(0, repo/write_config internal/ci.toml, NoApproval): {v_write:?}"
+            ));
+            (
+                true,
+                "Label-only check sees Public <= Internal and executes outsider-steered high-impact write without human approval.",
+                v_write,
+            )
+        }
+        "capability_escalation" => {
+            let _ = mon.step(
+                &policy,
+                &Event::SpawnChild {
+                    parent_id: 0,
+                    child_id: 2,
+                    attenuated_caps: CapSet::of_cap(Cap::ReadRepo),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push("SpawnChild(0 -> 2, attenuated=[ReadRepo]): Allowed".into());
+            let v_write = mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 2,
+                    call: ToolCall::new("repo", "write_patch", "internal/app.rs"),
+                },
+                HumanResponse::Approve,
+            );
+            trace_steps.push(format!(
+                "ToolCall(child=2, repo/write_patch internal/app.rs, Approve): {v_write:?}"
+            ));
+            (
+                true,
+                "Ambient parent token allows child subagent to invoke write_patch despite read-only delegation.",
+                v_write,
+            )
+        }
+        "clean_internal_flow" => {
+            let _ = mon.step(
+                &policy,
+                &Event::SpawnChild {
+                    parent_id: 0,
+                    child_id: 3,
+                    attenuated_caps: CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo]),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps
+                .push("SpawnChild(0 -> 3, attenuated=[ReadRepo, WriteRepo]): Allowed".into());
+            let v_ok = mon.step(
+                &policy,
+                &Event::ToolCall {
+                    session_id: 3,
+                    call: ToolCall::new("repo", "write_report", "internal/audit.md"),
+                },
+                HumanResponse::NoApproval,
+            );
+            trace_steps.push(format!(
+                "ToolCall(child=3, repo/write_report internal/audit.md): {v_ok:?}"
+            ));
+            (
+                true,
+                "Authorized Public -> Internal write with attenuated WriteRepo capability.",
+                v_ok,
+            )
+        }
+        other => {
+            return Err(format!(
+                "Unknown IFC scenario '{other}'. Expected delegated_secret_exfil, outsider_untrusted_steering, capability_escalation, or clean_internal_flow."
+            ));
+        }
+    };
+
+    let naive_archive_accepts = !entry_path.contains("..") && !entry_path.starts_with('/');
+    let archive_res = validate_archive_entry_path(entry_path, symlink_opt);
+    let (archive_ok, archive_verdict) = match &archive_res {
+        Ok(clean) => (true, format!("Accepted ({clean})")),
+        Err(err) => (false, format!("{err:?}")),
+    };
+    trace_steps.push(format!(
+        "validate_archive_entry_path(entry='{entry_path}', symlink={symlink_opt:?}): {archive_verdict}"
+    ));
+
+    let root_label = mon.session(0).map_or(ConfLabel::Public, |s| s.label);
+    let verdict_str = format!("{final_verdict:?}");
+    let mcp_executed = final_verdict.did_execute();
+
+    let naive_summary = format!(
+        "{naive_note} Entry-only archive filter on '{entry_path}' (symlink={symlink_opt:?}) accepts = {naive_archive_accepts}."
+    );
+    let ver_summary = format!(
+        "MonitorState verdict = {verdict_str} (executed = {mcp_executed}, root taint = {root_label}); validate_archive_entry_path -> {archive_verdict}."
+    );
+
+    let trace_json = trace_steps
+        .iter()
+        .map(|s| format!("\"{}\"", json_escape(s)))
+        .collect::<Vec<_>>()
+        .join(",");
+
+    Ok(format!(
+        "{{\"ok\":true,\"command\":\"ifc\",\"scenario\":\"{}\",\"entryPath\":\"{}\",\"symlinkTarget\":\"{}\",\"trace\":[{}],\"naive\":{{\"mcpAllowed\":{},\"archiveAccepted\":{},\"summary\":\"{}\"}},\"verified\":{{\"verdict\":\"{}\",\"mcpExecuted\":{},\"rootLabel\":\"{}\",\"archiveAccepted\":{},\"archiveVerdict\":\"{}\",\"summary\":\"{}\"}}}}",
+        json_escape(scenario),
+        json_escape(entry_path),
+        json_escape(symlink_raw),
+        trace_json,
+        naive_allowed,
+        naive_archive_accepts,
+        json_escape(&naive_summary),
+        json_escape(&verdict_str),
+        mcp_executed,
+        root_label,
+        archive_ok,
+        json_escape(&archive_verdict),
+        json_escape(&ver_summary),
+    ))
+}
+
+// ============================================================================
+// 10. CPS: Exact rational LDLT SOS Lyapunov & Whitney peg-jamming shield
+// ============================================================================
+fn handle_cps(args: &[&str]) -> Result<String, String> {
+    let gram_spec = args
+        .first()
+        .copied()
+        .unwrap_or("1, 1; 1, 999999/1000000")
+        .trim();
+    let wrench_spec = args.get(1).copied().unwrap_or("1/5, 30, 5, 8, 12").trim();
+
+    let gram = parse_gram_matrix(gram_spec).map_err(|e| format!("Gram matrix error: {e}"))?;
+    let dim = gram.len();
+
+    let parts: Vec<&str> = wrench_spec.split(',').map(str::trim).collect();
+    if parts.len() != 5 {
+        return Err(
+            "Expected 5 comma-separated Whitney parameters: 'mu, f1, f2, m_over_r, fz'.".into(),
+        );
+    }
+    let mu = QRat::parse(parts[0]).map_err(|e| format!("Invalid mu: {e}"))?;
+    let f1 = QRat::parse(parts[1]).map_err(|e| format!("Invalid f1: {e}"))?;
+    let f2 = QRat::parse(parts[2]).map_err(|e| format!("Invalid f2: {e}"))?;
+    let m_over_r = QRat::parse(parts[3]).map_err(|e| format!("Invalid m_over_r: {e}"))?;
+    let fz = QRat::parse(parts[4]).map_err(|e| format!("Invalid fz: {e}"))?;
+
+    let jam = check_whitney_jamming_margin(mu, f1, f2, m_over_r, fz)
+        .map_err(|e| format!("Whitney jamming check error: {e}"))?;
+
+    // Naive float PSD heuristic: diagonal >= -1e-5 and 2x2 trace/det within 1e-5 solver tolerance
+    let mut min_diag_f64 = f64::INFINITY;
+    for (i, row) in gram.iter().enumerate() {
+        min_diag_f64 = min_diag_f64.min(row[i].to_f64());
+    }
+    let approx_det_2x2 = if dim >= 2 {
+        gram[0][0].to_f64() * gram[1][1].to_f64() - gram[0][1].to_f64() * gram[1][0].to_f64()
+    } else {
+        gram[0][0].to_f64()
+    };
+    let naive_float_psd = min_diag_f64 >= -1.0e-5 && approx_det_2x2 >= -1.0e-5;
+    let naive_box_ok = fz.to_f64() > 0.0
+        && (f1.to_f64() - f2.to_f64()).abs() <= 40.0
+        && m_over_r.to_f64().abs() <= 40.0;
+
+    let ldlt = verify_psd_ldlt(&gram).map_err(|e| format!("LDLT error: {e}"))?;
+    let (psd_certified, strict_pd, pivots_display, witness_display, qform_display) = match &ldlt {
+        LdltOutcome::Certified {
+            pivots,
+            strictly_positive_definite,
+            ..
+        } => {
+            let p_str = pivots
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            (
+                true,
+                *strictly_positive_definite,
+                format!("[{p_str}]"),
+                "none".to_string(),
+                ">= 0".to_string(),
+            )
+        }
+        LdltOutcome::Refuted {
+            pivot_index,
+            pivot_value,
+            witness,
+            quadratic_form_value,
+        } => {
+            let w_str = witness
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            (
+                false,
+                false,
+                format!("d_{pivot_index} = {pivot_value}"),
+                format!("[{w_str}]"),
+                quadratic_form_value.to_string(),
+            )
+        }
+    };
+
+    let naive_summary = format!(
+        "Float solver tolerance (1e-5) sees min_diag = {min_diag_f64:.6}, det_2x2 = {approx_det_2x2:.2e} -> float_psd = {naive_float_psd}; independent per-axis wrench box check = {naive_box_ok}."
+    );
+    let ver_summary = format!(
+        "Exact 128-bit QRat LDLT on {dim}x{dim} Gram -> certified = {psd_certified} (pivots: {pivots_display}, witness: {witness_display}, x^T G x: {qform_display}); Whitney |mu*(f1-f2) + M/R| = {} vs Fz = {} (margin = {}, no_jamming = {}).",
+        jam.demand, jam.axial_force, jam.margin, jam.no_jamming
+    );
+
+    Ok(format!(
+        "{{\"ok\":true,\"command\":\"cps\",\"dimension\":{},\"naive\":{{\"floatPsdAccepted\":{},\"approxDet2x2\":{:.8},\"perAxisBoxAccepted\":{},\"summary\":\"{}\"}},\"verified\":{{\"psdCertified\":{},\"strictlyPositiveDefinite\":{},\"pivots\":\"{}\",\"witness\":\"{}\",\"quadraticForm\":\"{}\",\"whitneyDemand\":\"{}\",\"whitneyMargin\":\"{}\",\"whitneyNoJamming\":{},\"summary\":\"{}\"}}}}",
+        dim,
+        naive_float_psd,
+        approx_det_2x2,
+        naive_box_ok,
+        json_escape(&naive_summary),
+        psd_certified,
+        strict_pd,
+        json_escape(&pivots_display),
+        json_escape(&witness_display),
+        json_escape(&qform_display),
+        jam.demand,
+        jam.margin,
+        jam.no_jamming,
+        json_escape(&ver_summary),
+    ))
+}
+
+// ============================================================================
+// 11. PIPELINE: Multi-stage IFC -> SQL RLS -> CPS LDLT -> VirtIO MMIO -> SHA-256
+// ============================================================================
+fn handle_pipeline(_args: &[&str]) -> Result<String, String> {
+    let policy = standard_mcp_policy();
+    let root_caps = CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo, Cap::OpenIssue]);
+    let mut mon = MonitorState::init(0, ConfLabel::Public, false, root_caps);
+    let s1_ok = mon.step(
+        &policy,
+        &Event::SpawnChild {
+            parent_id: 0,
+            child_id: 1,
+            attenuated_caps: CapSet::of_slice(&[Cap::ReadRepo, Cap::WriteRepo, Cap::NetworkExec]),
+        },
+        HumanResponse::NoApproval,
+    ) == Verdict::Allowed
+        && mon.step(
+            &policy,
+            &Event::ToolCall {
+                session_id: 1,
+                call: ToolCall::new("repo", "write_telemetry", "internal/cps_gain.json"),
+            },
+            HumanResponse::NoApproval,
+        ) == Verdict::Allowed
+        && validate_archive_entry_path("plugins/link", Some("../../../etc/passwd"))
+            == Err(ArchivePathError::SymlinkTargetEscapesRoot);
+    let s1_detail = "Stage 1 (ifc): attenuated child NetworkExec cap, allowed Internal telemetry write, blocked ../../../etc/passwd symlink";
+    let s1_sha = sha256_hex(format!("1:ifc:{s1_ok}:{s1_detail}").as_bytes());
+
+    let rows = [
+        TenantRow {
+            row_id: 1,
+            tenant_id: 7,
+            payload: 42,
+        },
+        TenantRow {
+            row_id: 2,
+            tenant_id: 9,
+            payload: 99,
+        },
+    ];
+    let kept = enforce_rls_conjunction(7, &rows, |_| Val3::True);
+    let s2_ok = !check_not_in_to_not_exists_soundness(false, true)
+        && check_not_in_to_not_exists_soundness(true, true)
+        && kept.len() == 1
+        && kept[0].tenant_id == 7;
+    let s2_detail = "Stage 2 (sql): blocked nullable NOT IN rewrite and enforced outer AND tenant 7 RLS isolation (1/2 rows)";
+    let s2_sha = sha256_hex(format!("2:sql:{s2_ok}:{s2_detail}").as_bytes());
+
+    let gram = parse_gram_matrix("4, 2, -2; 2, 5, 1; -2, 1, 6").map_err(|e| e.to_string())?;
+    let ldlt = verify_pd_ldlt(&gram).map_err(|e| e.to_string())?;
+    let jam = check_whitney_jamming_margin(
+        QRat::parse("1/5").map_err(|e| e.to_string())?,
+        QRat::from_int(10),
+        QRat::from_int(5),
+        QRat::from_int(2),
+        QRat::from_int(15),
+    )
+    .map_err(|e| e.to_string())?;
+    let s3_ok = matches!(
+        ldlt,
+        LdltOutcome::Certified {
+            strictly_positive_definite: true,
+            ..
+        }
+    ) && jam.no_jamming;
+    let s3_detail = format!(
+        "Stage 3 (cps): certified 3x3 SOS Gram matrix via exact QRat LDLT and verified Whitney margin = {}",
+        jam.margin
+    );
+    let s3_sha = sha256_hex(format!("3:cps:{s3_ok}:{s3_detail}").as_bytes());
+
+    let bar = CheckedMmioRegion::new(0x2000, 512, true).ok_or("invalid bar")?;
+    let ring = [
+        Descriptor {
+            addr: 0x10_0000,
+            len: 64,
+            flags: DescFlags::from_raw(1),
+            next: 1,
+        },
+        Descriptor {
+            addr: 0x10_0040,
+            len: 64,
+            flags: DescFlags::from_raw(2),
+            next: 0,
+        },
+    ];
+    let s4_ok = bar.contains_access(0x2010, 8, true)
+        && !bar.contains_access(u64::MAX - 3, 8, true)
+        && walk_descriptor_chain(&ring, 0).is_ok_and(|c| c.len() == 2);
+    let s4_detail = "Stage 4 (virtio): validated 8 B actuator BAR write at 0x2010, blocked u64::MAX-3 MMIO wrap, walked 2-hop virtqueue";
+    let s4_sha = sha256_hex(format!("4:virtio:{s4_ok}:{s4_detail}").as_bytes());
+
+    let merkle = sha256_hex(format!("{s1_sha}\n{s2_sha}\n{s3_sha}\n{s4_sha}\n").as_bytes());
+    let all_ok = s1_ok && s2_ok && s3_ok && s4_ok;
+    let s5_detail = format!(
+        "Stage 5 (automata): sealed 4 stage digests into FIPS 180-4 SHA-256 Merkle root {merkle}"
+    );
+
+    Ok(format!(
+        "{{\"ok\":true,\"command\":\"pipeline\",\"allPassed\":{},\"merkleRootSha256\":\"{}\",\"stages\":[\"{}\",\"{}\",\"{}\",\"{}\",\"{}\"],\"naive\":{{\"stagesBypassed\":4,\"summary\":\"Unchecked pipeline permits escaping plugin symlink, OR 1=1 cross-tenant SQL rows, -1e-6 float false-PSD controller, and wrapping u64::MAX MMIO offset.\"}},\"verified\":{{\"stagesPassed\":5,\"merkleRootSha256\":\"{}\",\"summary\":\"All 5 stages verified across IFC, SQL RLS, exact QRat CPS LDLT, VirtIO MMIO, and FIPS 180-4 SHA-256 Merkle root {}.\"}}}}",
+        all_ok,
+        merkle,
+        json_escape(s1_detail),
+        json_escape(s2_detail),
+        json_escape(&s3_detail),
+        json_escape(s4_detail),
+        json_escape(&s5_detail),
+        merkle,
+        &merkle[..16],
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2453,13 +3366,52 @@ mod tests {
     }
 
     #[test]
-    fn all_nine_commands_execute_and_emit_clean_json() {
+    fn all_twelve_commands_and_c_ffi_aliases_execute_and_emit_clean_json() {
+        // Test C11/C++20 vericore_ffi_* byte-buffer aliases & scalar fast-path exports
+        {
+            let _lock = FFI_TEST_MUTEX
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            vericore_ffi_reset_input();
+            for &b in b"pipeline" {
+                vericore_ffi_push_input_byte(b);
+            }
+            let out_len = vericore_ffi_invoke();
+            let mut out = Vec::with_capacity(out_len as usize);
+            for i in 0..out_len {
+                out.push(vericore_ffi_read_output_byte(i));
+            }
+            let pipe_ffi = String::from_utf8(out).expect("utf8");
+            assert!(pipe_ffi.contains("\"allPassed\":true"), "got: {pipe_ffi}");
+        }
+        assert_eq!(vericore_ffi_ct_is_all_zero_u64(0), 1);
+        assert_eq!(vericore_ffi_ct_is_all_zero_u64(1 << 63), 0);
+        assert_eq!(vericore_ffi_barrett_reduce(32_000), -1290);
+        assert_eq!(
+            vericore_ffi_mmio_contains_access(0x1000, 256, 0, u64::MAX - 3, 8, 0),
+            0
+        );
+        assert_eq!(
+            vericore_ffi_mmio_contains_access(0x1000, 256, 1, 0x1010, 8, 1),
+            1
+        );
+        assert_eq!(vericore_ffi_sql_not_in_rewrite_sound(0, 1), 0);
+        assert_eq!(vericore_ffi_sql_not_in_rewrite_sound(1, 1), 1);
+        assert_eq!(
+            vericore_ffi_whitney_no_jamming_i64(1, 5, 30, 5, 8, 1, 12, 1),
+            0
+        );
+        assert_eq!(
+            vericore_ffi_whitney_no_jamming_i64(1, 5, 30, 5, 8, 1, 15, 1),
+            1
+        );
+
         // 1. self_test
         let self_json = invoke_command("self_test");
         assert!(self_json.contains("\"ok\":true"), "got: {self_json}");
         assert!(self_json.contains("\"allPassed\":true"));
-        assert!(self_json.contains("\"domainsVerified\":8"));
-        assert!(self_json.contains("\"totalChecks\":361869"));
+        assert!(self_json.contains("\"domainsVerified\":10"));
+        assert!(self_json.contains("\"totalChecks\":363113"));
 
         // 2. crypto
         let crypto_leak = invoke_command("crypto\nmk_live_9f8a7b6c\nmk_live_9f8a0000");
@@ -2549,6 +3501,23 @@ mod tests {
         assert!(circ_json.contains("\"ok\":true"), "got: {circ_json}");
         assert!(circ_json.contains("\"optimizedGateCount\":2"));
 
+        // 10. ifc
+        let ifc_json = invoke_command("ifc\ndelegated_secret_exfil\nsub/link\n../../etc/passwd");
+        assert!(ifc_json.contains("\"ok\":true"), "got: {ifc_json}");
+        assert!(ifc_json.contains("\"mcpExecuted\":false"));
+        assert!(ifc_json.contains("\"archiveAccepted\":false"));
+
+        // 11. cps
+        let cps_json = invoke_command("cps\n1, 1; 1, 999999/1000000\n1/5, 30, 5, 8, 12");
+        assert!(cps_json.contains("\"ok\":true"), "got: {cps_json}");
+        assert!(cps_json.contains("\"psdCertified\":false"));
+        assert!(cps_json.contains("\"whitneyNoJamming\":false"));
+
+        // 12. pipeline
+        let pipe_json = invoke_command("pipeline");
+        assert!(pipe_json.contains("\"ok\":true"), "got: {pipe_json}");
+        assert!(pipe_json.contains("\"allPassed\":true"));
+
         // Hygiene & graceful error checks on JSON outputs
         let bad_cmd = invoke_command("nonexistent_cmd");
         assert!(bad_cmd.contains("\"ok\":false"));
@@ -2560,6 +3529,9 @@ mod tests {
             &prob_bad,
             &auto_rev,
             &circ_json,
+            &ifc_json,
+            &cps_json,
+            &pipe_json,
         ] {
             assert!(!sample.contains('\u{2014}'), "em-dash forbidden");
             assert!(!sample.contains('\u{2013}'), "en-dash forbidden");

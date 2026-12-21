@@ -62,7 +62,7 @@ jobs:
           fi
           CHECKED_COUNT="$(printf '%s\n' "${AXIOMS_OUT}" | grep -Ec "depends on axioms:|does not depend on any axioms" || true)"
           echo "Verified ${CHECKED_COUNT} exported theorems with 0 sorryAx and 0 Classical.choice."
-          test "${CHECKED_COUNT}" -ge 400
+          test "${CHECKED_COUNT}" -ge 860
 
   rust-workspace:
     name: Rust Zero-Dependency Workspace & SARIF 2.1.0 Certificate
@@ -91,7 +91,8 @@ jobs:
       - name: Run live side-by-side CLI demos and domain guide
         run: |
           cargo run -p vericore-cli -- demo
-          cargo run -p vericore-cli -- explain sql
+          cargo run -p vericore-cli -- demo pipeline
+          cargo run -p vericore-cli -- explain cps
 
       - name: Emit and validate SARIF 2.1.0 verification certificate
         shell: bash
@@ -106,10 +107,11 @@ jobs:
           inv = sarif["runs"][0]["invocations"][0]
           assert inv["executionSuccessful"] is True, "certificate invocation failed"
           props = inv["properties"]
-          assert props["rustCrateCount"] == 11, f"expected 11 workspace crates, got {props['rustCrateCount']}"
+          assert props["rustCrateCount"] == 13, f"expected 13 workspace crates, got {props['rustCrateCount']}"
           assert props["rustUnsafeTokenCount"] == 0, "unexpected unsafe token count"
           assert props["leanSorryTokenCount"] == 0, "unexpected sorry token count"
-          assert props["domainsVerified"] == 8, "expected all 8 domains verified"
+          assert props["leanExploitTokenCount"] == 0, "unexpected Lean exploit token count"
+          assert props["domainsVerified"] == 10, "expected all 10 domains verified"
           print("Validated SARIF 2.1.0 certificate:", props["certificateMerkleSha256"])
           PY
 
@@ -154,10 +156,13 @@ jobs:
             const out = new Uint8Array(len);
             for (let i = 0; i < len; i++) out[i] = exp.vericore_wasm_read_output_byte(i);
             const parsed = JSON.parse(dec.decode(out));
-            if (!parsed.ok || !parsed.allPassed || parsed.totalChecks !== 361869) {
+            if (!parsed.ok || !parsed.allPassed || parsed.domainsVerified !== 10 || parsed.totalChecks !== 363113) {
               throw new Error("Unexpected WASM self_test payload: " + JSON.stringify(parsed));
             }
-            console.log("Verified 361,869 checks in WASM kernel.");
+            if (typeof exp.vericore_ffi_invoke !== "function" || exp.vericore_ffi_barrett_reduce(32000) !== -1290) {
+              throw new Error("Missing or broken vericore_ffi_* C ABI exports in WASM binary.");
+            }
+            console.log("Verified 363,113 checks and C ABI exports in WASM kernel.");
           })();
           JS
 

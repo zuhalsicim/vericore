@@ -10,12 +10,14 @@ members = [
   "crates/vericore-sql",
   "crates/vericore-automata",
   "crates/vericore-circuit",
+  "crates/vericore-ifc",
+  "crates/vericore-cps",
   "crates/vericore-cli",
   "crates/vericore-wasm",
 ]
 
 [workspace.package]
-version = "1.0.3"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Zuhal Karadavut <sicimzuhal@gmail.com>"]

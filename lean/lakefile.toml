@@ -30,4 +30,16 @@ name = "Finitum"
 name = "CircuitVerify"
 
 [[lean_lib]]
+name = "DelegatedMcpIfc"
+
+[[lean_lib]]
+name = "CompositionalGridSynth"
+
+[[lean_lib]]
+name = "LyapunovLean4"
+
+[[lean_lib]]
+name = "CadPegSafety"
+
+[[lean_lib]]
 name = "Vericore"

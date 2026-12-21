@@ -7,4 +7,8 @@ import StenoAudit
 import SqlRewriteGuard
 import Finitum
 import CircuitVerify
+import DelegatedMcpIfc
+import CompositionalGridSynth
+import LyapunovLean4
+import CadPegSafety
 import Vericore.AxiomCheck

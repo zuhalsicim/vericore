@@ -2,7 +2,7 @@
 
 //! Single-dependency safe Rust umbrella crate for `vericore`.
 //!
-//! Re-exports all eight zero-dependency systems and scientific computing verification
+//! Re-exports all ten zero-dependency systems and scientific computing verification
 //! crates backed by constructive Lean 4.36.0 proofs (`0 sorryAx`, `0 Classical.choice`).
 //!
 //! # Quickstart
@@ -136,3 +136,36 @@ pub use vericore_automata as automata;
 /// assert!(circuits_truth_table_equivalent(&raw, &opt, 6));
 /// ```
 pub use vericore_circuit as circuit;
+
+/// Multi-agent MCP information-flow control, monotone capability attenuation, and
+/// archive path/symlink escape hardening (`DelegatedMcpIfc`).
+///
+/// ```
+/// use vericore::ifc::{
+///     standard_mcp_policy, validate_archive_entry_path, ArchivePathError, Cap, CapSet, ConfLabel,
+///     DeniedReason, Event, HumanResponse, MonitorState, ToolCall, Verdict,
+/// };
+///
+/// let policy = standard_mcp_policy();
+/// let mut mon = MonitorState::init(0, ConfLabel::Secret, false, CapSet::of_cap(Cap::OpenIssue));
+/// let leak = Event::ToolCall {
+///     session_id: 0,
+///     call: ToolCall::new("github", "open_issue", "public/leak"),
+/// };
+/// assert_eq!(mon.step(&policy, &leak, HumanResponse::Approve), Verdict::Denied(DeniedReason::LatticeViolation));
+/// assert_eq!(validate_archive_entry_path("sub/link", Some("../../etc/passwd")), Err(ArchivePathError::SymlinkTargetEscapesRoot));
+/// ```
+pub use vericore_ifc as ifc;
+
+/// Exact 128-bit rational division-only $L D L^T$ Sum-of-Squares Gram matrix verifier and
+/// Whitney peg-insertion contact-jamming safety shield (`LyapunovLean4`, `CadPegSafety`).
+///
+/// ```
+/// use vericore::cps::{check_whitney_jamming_margin, parse_gram_matrix, verify_psd_ldlt, LdltOutcome, QRat};
+///
+/// let false_psd = parse_gram_matrix("1, 1; 1, 999999/1000000").unwrap();
+/// assert!(matches!(verify_psd_ldlt(&false_psd).unwrap(), LdltOutcome::Refuted { .. }));
+/// let jam = check_whitney_jamming_margin(QRat::parse("1/5").unwrap(), QRat::from_int(10), QRat::from_int(5), QRat::from_int(2), QRat::from_int(6)).unwrap();
+/// assert!(jam.no_jamming);
+/// ```
+pub use vericore_cps as cps;

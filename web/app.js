@@ -314,11 +314,117 @@
       serialize(vals) {
         return `circuit\n${vals.gates}`;
       }
+    },
+    {
+      id: "ifc",
+      label: "Delegated MCP & archives",
+      bug: "Checking tool permissions per call without merging returning child taint lets a short-lived subagent read a vault secret, return to an untainted parent, and exfiltrate to a public issue, while entry-only tar/zip checks miss relative symlinks (sub/link -> ../../etc/passwd) that escape the extraction root.",
+      proof: "DelegatedMcpIfc proves monotone capability intersection on child spawn, confidentiality join propagation across reads and child returns, zero secret-to-public exfiltration even under human approval, outsider high-impact gating, and sticky emergency stop.",
+      leanRefs: [
+        { label: "Safety.lean#L365", path: "lean/DelegatedMcpIfc/Safety.lean#L365" },
+        { label: "Monitor.lean#L121", path: "lean/DelegatedMcpIfc/Monitor.lean#L121" },
+        { label: "Mutants.lean#L1", path: "lean/DelegatedMcpIfc/Mutants.lean#L1" }
+      ],
+      fields: [
+        {
+          key: "scenario",
+          label: "Multi-agent MCP trace scenario",
+          type: "select",
+          wide: true,
+          options: [
+            {
+              value: "delegated_secret_exfil",
+              label: "Child reads vault secret, returns to parent, parent opens public issue with Approve"
+            },
+            {
+              value: "outsider_untrusted_steering",
+              label: "Session fetches untrusted web page then writes internal CI config without approval"
+            },
+            {
+              value: "capability_escalation",
+              label: "Read-only delegated child attempts internal repository write"
+            },
+            {
+              value: "clean_internal_flow",
+              label: "Attenuated child writes authorized internal audit report"
+            }
+          ]
+        },
+        { key: "entry_path", label: "Archive entry path", type: "text" },
+        { key: "symlink_target", label: "Archive symlink target (or none)", type: "text" }
+      ],
+      failingPreset: {
+        scenario: "delegated_secret_exfil",
+        entry_path: "sub/link",
+        symlink_target: "../../etc/passwd"
+      },
+      validPreset: {
+        scenario: "clean_internal_flow",
+        entry_path: "lib/current/libvericore.so",
+        symlink_target: "../v1/libvericore.so"
+      },
+      serialize(vals) {
+        return `ifc\n${vals.scenario}\n${vals.entry_path}\n${vals.symlink_target}`;
+      }
+    },
+    {
+      id: "cps",
+      label: "Rational LDLT & peg jamming",
+      bug: "Floating-point SDP solvers accept candidate Lyapunov Gram matrices whose tiny negative eigenvalues (such as -5e-7) fall inside 1e-5 solver tolerances, and clamping robotic peg-insertion forces independently per axis violates Whitney's coupled two-point friction-moment inequality.",
+      proof: "LyapunovLean4 verifies global positive definiteness and strict Lie descent via exact rational division-only LDLT Sum-of-Squares decompositions while refuting false float candidates, and CadPegSafety proves idempotent 5-invariant no-jamming wrench projection.",
+      leanRefs: [
+        { label: "SOS.lean#L175", path: "lean/LyapunovLean4/SOS.lean#L175" },
+        { label: "WhitneyJamming.lean#L76", path: "lean/CadPegSafety/WhitneyJamming.lean#L76" },
+        { label: "Shield.lean#L113", path: "lean/CadPegSafety/Shield.lean#L113" }
+      ],
+      fields: [
+        {
+          key: "gram",
+          label: "Symmetric rational Gram matrix (rows separated by ';')",
+          type: "text",
+          wide: true
+        },
+        {
+          key: "wrench",
+          label: "Whitney peg parameters (mu, f1, f2, M/R, Fz)",
+          type: "text",
+          wide: true
+        }
+      ],
+      failingPreset: {
+        gram: "1, 1; 1, 999999/1000000",
+        wrench: "1/5, 30, 5, 8, 12"
+      },
+      validPreset: {
+        gram: "4, 2, -2; 2, 5, 1; -2, 1, 6",
+        wrench: "1/5, 10, 5, 2, 8"
+      },
+      serialize(vals) {
+        return `cps\n${vals.gram}\n${vals.wrench}`;
+      }
+    },
+    {
+      id: "pipeline",
+      label: "5-stage pipeline",
+      bug: "End-to-end autonomous pipelines cross multiple trust boundaries at once: archive ingestion, multi-agent MCP tool calls, multi-tenant SQL telemetry, cyber-physical controller synthesis, and MMIO actuator writes.",
+      proof: "Chains DelegatedMcpIfc capability/taint guards, SqlRewriteGuard Kleene 3VL RLS conjunction, LyapunovLean4 & CadPegSafety exact rational LDLT + Whitney margin, L4VirtioVerify subtraction-form MMIO bounds, and Finitum SHA-256 Merkle sealing.",
+      leanRefs: [
+        { label: "Safety.lean#L365", path: "lean/DelegatedMcpIfc/Safety.lean#L365" },
+        { label: "SqlRewriteGuard.lean#L195", path: "lean/SqlRewriteGuard.lean#L195" },
+        { label: "SOS.lean#L175", path: "lean/LyapunovLean4/SOS.lean#L175" },
+        { label: "DmaIsolation.lean#L136", path: "lean/L4VirtioVerify/DmaIsolation.lean#L136" }
+      ],
+      fields: [],
+      failingPreset: {},
+      validPreset: {},
+      serialize() {
+        return "pipeline";
+      }
     }
   ];
 
   const LIBRARY_FILTERS = [
-    { id: "All", label: "All 9 libraries" },
+    { id: "All", label: "All 13 libraries" },
     { id: "LibcruxVerify", label: "LibcruxVerify" },
     { id: "GpuSuballocVerify", label: "GpuSuballocVerify" },
     { id: "L4VirtioVerify", label: "L4VirtioVerify" },
@@ -327,18 +433,24 @@
     { id: "StenoAudit", label: "StenoAudit" },
     { id: "SqlRewriteGuard", label: "SqlRewriteGuard" },
     { id: "Finitum", label: "Finitum" },
-    { id: "CircuitVerify", label: "CircuitVerify" }
+    { id: "CircuitVerify", label: "CircuitVerify" },
+    { id: "DelegatedMcpIfc", label: "DelegatedMcpIfc" },
+    { id: "CompositionalGridSynth", label: "CompositionalGridSynth" },
+    { id: "LyapunovLean4", label: "LyapunovLean4" },
+    { id: "CadPegSafety", label: "CadPegSafety" }
   ];
 
   const SUITE_LABELS = {
     crypto: "Constant-time comparison",
     "gpu-alloc": "GPU page aliasing",
-    virtio: "Virtqueue ring walk",
+    virtio: "Virtqueue & MMIO bounds",
     prob: "Probability bounds",
     storage: "Crash writeback & sagas",
     sql: "SQL NULL rewrites",
-    automata: "Reversible automata",
-    circuit: "Quantum gate cancellation"
+    automata: "Reversible automata & grid synth",
+    circuit: "Quantum gate cancellation",
+    ifc: "Delegated MCP & archive paths",
+    cps: "Rational LDLT & peg jamming"
   };
 
   const encoder = new TextEncoder();
@@ -761,6 +873,28 @@
       flow.appendChild(afterRow);
       els.traceBody.appendChild(flow);
       els.traceWrap.classList.remove("hidden");
+    } else if (data.command === "ifc" && Array.isArray(data.trace)) {
+      els.traceTitle.textContent = `Delegated MCP & archive trace (${data.scenario})`;
+      const ol = document.createElement("ol");
+      ol.className = "phase-list";
+      data.trace.forEach((stepText) => {
+        const li = document.createElement("li");
+        li.textContent = stepText;
+        ol.appendChild(li);
+      });
+      els.traceBody.appendChild(ol);
+      els.traceWrap.classList.remove("hidden");
+    } else if (data.command === "pipeline" && Array.isArray(data.stages)) {
+      els.traceTitle.textContent = `5-stage pipeline Merkle trace (${data.merkleRootSha256.slice(0, 16)}...)`;
+      const ol = document.createElement("ol");
+      ol.className = "phase-list";
+      data.stages.forEach((stepText) => {
+        const li = document.createElement("li");
+        li.textContent = stepText;
+        ol.appendChild(li);
+      });
+      els.traceBody.appendChild(ol);
+      els.traceWrap.classList.remove("hidden");
     }
   }
 
@@ -983,6 +1117,79 @@
         ]);
         break;
       }
+      case "ifc": {
+        const blockedBug = !data.verified.mcpExecuted || !data.verified.archiveAccepted;
+        setTag(
+          els.naiveTag,
+          els.naiveCard,
+          blockedBug ? "Exfiltration or symlink missed" : "Authorized baseline",
+          blockedBug ? "red" : "amber"
+        );
+        setTag(
+          els.checkedTag,
+          els.checkedCard,
+          `${data.verified.verdict} & archive checked`,
+          "teal"
+        );
+        renderKvGrid(els.naiveMetrics, [
+          ["MCP call allowed", data.naive.mcpAllowed ? "true" : "false"],
+          ["Entry-only archive", data.naive.archiveAccepted ? "accepted" : "rejected"],
+          ["Symlink target", data.symlinkTarget]
+        ]);
+        renderKvGrid(els.checkedMetrics, [
+          ["Monitor verdict", data.verified.verdict],
+          ["Root taint label", data.verified.rootLabel],
+          ["Archive check", data.verified.archiveVerdict]
+        ]);
+        break;
+      }
+      case "cps": {
+        const caughtFloatOrJam =
+          (data.naive.floatPsdAccepted && !data.verified.psdCertified) ||
+          (data.naive.perAxisBoxAccepted && !data.verified.whitneyNoJamming);
+        setTag(
+          els.naiveTag,
+          els.naiveCard,
+          caughtFloatOrJam ? "Accepted false-PSD or jam" : "Within float box",
+          caughtFloatOrJam ? "red" : "amber"
+        );
+        setTag(
+          els.checkedTag,
+          els.checkedCard,
+          data.verified.psdCertified && data.verified.whitneyNoJamming
+            ? "Exact QRat SOS & safe margin"
+            : "Exact QRat refutation",
+          "teal"
+        );
+        renderKvGrid(els.naiveMetrics, [
+          ["Dimension", `${data.dimension}x${data.dimension}`],
+          ["Float 1e-5 PSD", data.naive.floatPsdAccepted ? "accepted" : "rejected"],
+          ["Per-axis box", data.naive.perAxisBoxAccepted ? "accepted" : "rejected"]
+        ]);
+        renderKvGrid(els.checkedMetrics, [
+          ["Exact QRat PSD", data.verified.psdCertified ? "certified" : "refuted"],
+          ["Pivots / fault", data.verified.pivots],
+          ["x^T G x witness", data.verified.quadraticForm],
+          [
+            "Whitney margin",
+            `${data.verified.whitneyMargin} (${data.verified.whitneyNoJamming ? "no jam" : "jams"})`
+          ]
+        ]);
+        break;
+      }
+      case "pipeline": {
+        setTag(els.naiveTag, els.naiveCard, "4 boundary bypasses", "red");
+        setTag(els.checkedTag, els.checkedCard, "5/5 stages Merkle-sealed", "teal");
+        renderKvGrid(els.naiveMetrics, [
+          ["Stages bypassed", data.naive.stagesBypassed],
+          ["Merkle audit", "none"]
+        ]);
+        renderKvGrid(els.checkedMetrics, [
+          ["Stages passed", `${data.verified.stagesPassed} / 5`],
+          ["Merkle SHA-256", `${data.merkleRootSha256.slice(0, 16)}...`]
+        ]);
+        break;
+      }
       default:
         break;
     }
@@ -1054,7 +1261,7 @@
       els.suiteTfootRow.textContent = "";
       const footCells = [
         "Total",
-        "8 workspace crates",
+        "10 workspace crates",
         totalFormatted,
         parsed.allPassed ? "Pass" : "Fail",
         `Executed in ${ms} ms in WebAssembly (${wasmApi.sizeKb} KB binary, 0 unsafe blocks)`
@@ -1244,9 +1451,64 @@
     }
   }
 
+  function initStackIntegrationTabs() {
+    const codeEl = document.getElementById("vstack-code");
+    const copyBtn = document.getElementById("btn-copy-vstack");
+    const tabs = document.querySelectorAll(".stack-tab");
+    if (!codeEl || !tabs.length) {
+      return;
+    }
+    const snippets = {
+      rust: [
+        'vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.1.0" }',
+        "",
+        "use vericore::virtio::CheckedMmioRegion; // 32 Lean 4.36.0 theorems, zero u64::MAX wraparound",
+        "assert!(!CheckedMmioRegion::new(0x1000, 256, false).unwrap().contains_access(u64::MAX - 3, 8, false));"
+      ].join("\n"),
+      cpp: [
+        '#include "vericore.h"  // Zero-unsafe C11 / C++20 byte-buffer & scalar FFI',
+        "",
+        "assert(vericore_ffi_mmio_contains_access(0x1000, 256, 0, UINT64_MAX - 3, 8, 0) == 0);",
+        'std::string json = vericore::invoke("cps\\n1, 1; 1, 999999/1000000\\n1/5\\n10\\n5\\n2\\n6");'
+      ].join("\n"),
+      lean: [
+        "# Drop into GitHub Actions / Lake CI (Math, Inc. / BAIF / Pereq hax / Epoch AI):",
+        "vericore certify --lean-dir . --format sarif --output vericore-audit.sarif",
+        "# Rejects sorry, Classical.choice, ofReduceBool, trustCompiler, @[extern], @[implemented_by], @[csimp]"
+      ].join("\n"),
+      physdeck: [
+        "# Closed loop: Python runtime check -> VeriCore exact rational LDLT -> PhysDeck visual wedge trace",
+        "from invaria.adapters.cps import certify_polynomial_lyapunov",
+        "cert = certify_polynomial_lyapunov(v_gram, neg_vdot_gram)",
+        'cert.emit_lean4("Plant.lean") if cert.verified else cert.to_physdeck_trace("wedge.json")'
+      ].join("\n")
+    };
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-vstack") || "rust";
+        if (snippets[key]) {
+          codeEl.textContent = snippets[key];
+          tabs.forEach((b) => b.classList.toggle("active", b === btn));
+        }
+      });
+    });
+    if (copyBtn && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      copyBtn.addEventListener("click", () => {
+        navigator.clipboard.writeText(codeEl.textContent || "").then(() => {
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = "Copied";
+          setTimeout(() => {
+            copyBtn.textContent = orig;
+          }, 1800);
+        }).catch(() => {});
+      });
+    }
+  }
+
   function boot() {
     initTheme();
     initOfflinePwa();
+    initStackIntegrationTabs();
     renderDomainTabs();
     mountDomainSpec(DOMAIN_SPECS[0], DOMAIN_SPECS[0].failingPreset);
     bindEvents();

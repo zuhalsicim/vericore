@@ -7,11 +7,15 @@ import StenoAudit
 import SqlRewriteGuard
 import Finitum
 import CircuitVerify
+import DelegatedMcpIfc
+import CompositionalGridSynth
+import LyapunovLean4
+import CadPegSafety
 
-/-!
+/-
 # Vericore Unified Constructive Axiom Gate
 
-Prints the kernel axiom footprint of theorems across all 9 formal verification libraries in the
+Prints the kernel axiom footprint of theorems across all 13 formal verification libraries in the
 `Vericore` Lean 4.36.0 monorepo, verifying zero occurrences of `sorryAx`, `Classical.choice`,
 `Lean.ofReduceBool`, or `Lean.trustCompiler`.
 -/
@@ -502,3 +506,461 @@ Prints the kernel axiom footprint of theorems across all 9 formal verification l
 #print axioms CircuitVerify.stage_order_ccx_pair_012
 #print axioms CircuitVerify.stage_order_cswap_pair_012
 #print axioms CircuitVerify.stage_order_ccx_general
+
+-- ============================================================================
+-- 10. DelegatedMcpIfc (all 64 exported theorems)
+-- ============================================================================
+-- Lattice, CapSet, and SessionMap (26 theorems)
+#print axioms DelegatedMcpIfc.Label.rank_injective
+#print axioms DelegatedMcpIfc.Label.le_refl
+#print axioms DelegatedMcpIfc.Label.le_trans
+#print axioms DelegatedMcpIfc.Label.le_antisymm
+#print axioms DelegatedMcpIfc.Label.le_total
+#print axioms DelegatedMcpIfc.Label.ble_eq_true_iff
+#print axioms DelegatedMcpIfc.Label.bot_le
+#print axioms DelegatedMcpIfc.Label.le_top
+#print axioms DelegatedMcpIfc.Label.le_join_left
+#print axioms DelegatedMcpIfc.Label.le_join_right
+#print axioms DelegatedMcpIfc.Label.join_le
+#print axioms DelegatedMcpIfc.Label.join_idem
+#print axioms DelegatedMcpIfc.Label.join_comm
+#print axioms DelegatedMcpIfc.Label.join_assoc
+#print axioms DelegatedMcpIfc.Label.meet_le_left
+#print axioms DelegatedMcpIfc.Label.meet_le_right
+#print axioms DelegatedMcpIfc.Label.le_meet
+#print axioms DelegatedMcpIfc.CapSet.subset_iff_hasBit
+#print axioms DelegatedMcpIfc.CapSet.subset_refl
+#print axioms DelegatedMcpIfc.CapSet.subset_trans
+#print axioms DelegatedMcpIfc.CapSet.subset_antisymm
+#print axioms DelegatedMcpIfc.CapSet.subsetB_eq_true_iff
+#print axioms DelegatedMcpIfc.CapSet.inter_subset_left
+#print axioms DelegatedMcpIfc.CapSet.inter_subset_right
+#print axioms DelegatedMcpIfc.CapSet.subset_inter
+#print axioms DelegatedMcpIfc.SessionMap.find_upsert
+-- Policy and Glob Specification (8 theorems)
+#print axioms DelegatedMcpIfc.globMatch_sound
+#print axioms DelegatedMcpIfc.globMatch_complete
+#print axioms DelegatedMcpIfc.globMatch_iff_spec
+#print axioms DelegatedMcpIfc.unlisted_server_resolves_none
+#print axioms DelegatedMcpIfc.flat_server_resolves_label
+#print axioms DelegatedMcpIfc.keyed_missing_arg_resolves_none
+#print axioms DelegatedMcpIfc.firstMatchingRule_mem
+#print axioms DelegatedMcpIfc.rule_caps_subset_rawRuleCaps
+-- Monitor Refinement and Causal Simulation (10 theorems)
+#print axioms DelegatedMcpIfc.impl_eq_spec
+#print axioms DelegatedMcpIfc.step_spec_det
+#print axioms DelegatedMcpIfc.impl_iff_spec
+#print axioms DelegatedMcpIfc.run_refines_step
+#print axioms DelegatedMcpIfc.run_iff_spec
+#print axioms DelegatedMcpIfc.runTrace_length
+#print axioms DelegatedMcpIfc.init_simulates_causal
+#print axioms DelegatedMcpIfc.step_preserves_causal_simulation
+#print axioms DelegatedMcpIfc.causal_label_monotone_on_toolCall
+#print axioms DelegatedMcpIfc.returned_child_inactive
+-- Multi-Agent Safety, Attenuation, Kill Switch, and Liveness (14 theorems)
+#print axioms DelegatedMcpIfc.unmatched_or_unlisted_denied
+#print axioms DelegatedMcpIfc.deny_rule_always_denies
+#print axioms DelegatedMcpIfc.no_delegated_exfiltration
+#print axioms DelegatedMcpIfc.capability_attenuation_monotone
+#print axioms DelegatedMcpIfc.spawned_child_caps_subset_parent
+#print axioms DelegatedMcpIfc.delegation_chain_caps_monotone
+#print axioms DelegatedMcpIfc.no_delegated_untrusted_steering
+#print axioms DelegatedMcpIfc.approval_cannot_exfiltrate
+#print axioms DelegatedMcpIfc.stopped_sticky
+#print axioms DelegatedMcpIfc.kill_switch_global_halt
+#print axioms DelegatedMcpIfc.safe_allow_executes
+#print axioms DelegatedMcpIfc.safe_ask_prompts_without_approval
+#print axioms DelegatedMcpIfc.safe_ask_executes_on_approve
+#print axioms DelegatedMcpIfc.safe_spawn_and_return_execute
+-- Mutant Counterexample Refutations (6 theorems)
+#print axioms DelegatedMcpIfc.mutant1_violates_no_delegated_exfiltration
+#print axioms DelegatedMcpIfc.mutant2_violates_no_delegated_untrusted_steering
+#print axioms DelegatedMcpIfc.mutant3_violates_approval_cannot_exfiltrate
+#print axioms DelegatedMcpIfc.mutant3_violates_no_delegated_exfiltration
+#print axioms DelegatedMcpIfc.mutant4_violates_capability_attenuation
+#print axioms DelegatedMcpIfc.verified_engine_satisfies_all_four_mutant_specs
+
+-- ============================================================================
+-- 11. CompositionalGridSynth (all 158 exported theorems)
+-- ============================================================================
+-- Grid (51 theorems)
+#print axioms CompositionalGridSynth.nat_beq_eq_true_iff
+#print axioms CompositionalGridSynth.nat_beq_self
+#print axioms CompositionalGridSynth.nat_beq_eq_false_of_ne
+#print axioms CompositionalGridSynth.nat_ne_of_beq_eq_false
+#print axioms CompositionalGridSynth.nat_bne_eq_true_of_ne
+#print axioms CompositionalGridSynth.nat_ne_of_bne_eq_true
+#print axioms CompositionalGridSynth.allBelow_eq_true_iff
+#print axioms CompositionalGridSynth.Grid.ext
+#print axioms CompositionalGridSynth.Grid.eqBool_eq_true_iff
+#print axioms CompositionalGridSynth.Grid.height_ofFn
+#print axioms CompositionalGridSynth.Grid.width_ofFn
+#print axioms CompositionalGridSynth.Grid.cell_ofFn_in
+#print axioms CompositionalGridSynth.Grid.cell_ofFn_oob
+#print axioms CompositionalGridSynth.Grid.height_map
+#print axioms CompositionalGridSynth.Grid.width_map
+#print axioms CompositionalGridSynth.Grid.cell_map_in
+#print axioms CompositionalGridSynth.Grid.map_id
+#print axioms CompositionalGridSynth.Grid.map_comp
+#print axioms CompositionalGridSynth.height_rot90
+#print axioms CompositionalGridSynth.width_rot90
+#print axioms CompositionalGridSynth.height_rot180
+#print axioms CompositionalGridSynth.width_rot180
+#print axioms CompositionalGridSynth.height_rot270
+#print axioms CompositionalGridSynth.width_rot270
+#print axioms CompositionalGridSynth.height_flipH
+#print axioms CompositionalGridSynth.width_flipH
+#print axioms CompositionalGridSynth.height_flipV
+#print axioms CompositionalGridSynth.width_flipV
+#print axioms CompositionalGridSynth.height_transpose
+#print axioms CompositionalGridSynth.width_transpose
+#print axioms CompositionalGridSynth.applyD4Code_id
+#print axioms CompositionalGridSynth.applyD4Code_comp
+#print axioms CompositionalGridSynth.rot90_rot90_eq_rot180
+#print axioms CompositionalGridSynth.rot90_rot180_eq_rot270
+#print axioms CompositionalGridSynth.rot90_rot270_id
+#print axioms CompositionalGridSynth.rot90_four_id
+#print axioms CompositionalGridSynth.rot180_rot180_id
+#print axioms CompositionalGridSynth.flipH_flipH_id
+#print axioms CompositionalGridSynth.flipV_flipV_id
+#print axioms CompositionalGridSynth.transpose_transpose_id
+#print axioms CompositionalGridSynth.rot90_flipH_eq_flipH_rot270
+#print axioms CompositionalGridSynth.flipH_rot90_eq_transpose
+#print axioms CompositionalGridSynth.rot180_flipH_eq_flipV
+#print axioms CompositionalGridSynth.transpose_flipV_eq_rot90
+#print axioms CompositionalGridSynth.flipV_transpose_eq_rot270
+#print axioms CompositionalGridSynth.applyD4Code_map_comm
+#print axioms CompositionalGridSynth.recolorGrid_self_id
+#print axioms CompositionalGridSynth.recolorGrid_shadow
+#print axioms CompositionalGridSynth.maskColorGrid_idem
+#print axioms CompositionalGridSynth.maskColorGrid_diff_zero
+#print axioms CompositionalGridSynth.recolorGrid_after_maskColor_noop
+-- Invariants (40 theorems)
+#print axioms CompositionalGridSynth.sumRange_congr
+#print axioms CompositionalGridSynth.sumRange_zero
+#print axioms CompositionalGridSynth.sumRange_add
+#print axioms CompositionalGridSynth.sumRange_le
+#print axioms CompositionalGridSynth.sumRange_succ_left
+#print axioms CompositionalGridSynth.sumRange_rev
+#print axioms CompositionalGridSynth.sumRange_comm
+#print axioms CompositionalGridSynth.sumRange_pos_iff
+#print axioms CompositionalGridSynth.sumGrid_applyD4Code
+#print axioms CompositionalGridSynth.colorCount_rot90
+#print axioms CompositionalGridSynth.colorCount_rot180
+#print axioms CompositionalGridSynth.colorCount_rot270
+#print axioms CompositionalGridSynth.colorCount_flipH
+#print axioms CompositionalGridSynth.colorCount_flipV
+#print axioms CompositionalGridSynth.colorCount_transpose
+#print axioms CompositionalGridSynth.nonzeroCount_applyD4Code
+#print axioms CompositionalGridSynth.isometry_area_invariant
+#print axioms CompositionalGridSynth.maskColor_nonzero_le
+#print axioms CompositionalGridSynth.recolor_nonzero_le
+#print axioms CompositionalGridSynth.shapeCompatible_refl
+#print axioms CompositionalGridSynth.shapeCompatible_symm
+#print axioms CompositionalGridSynth.shapeCompatible_trans
+#print axioms CompositionalGridSynth.shapeCompatible_applyD4Code
+#print axioms CompositionalGridSynth.shapeCompatible_map
+#print axioms CompositionalGridSynth.mem_rangeUp_iff
+#print axioms CompositionalGridSynth.hasNat_append
+#print axioms CompositionalGridSynth.hasNat_eq_true_iff
+#print axioms CompositionalGridSynth.hasNat_map_of_hasNat
+#print axioms CompositionalGridSynth.hasNat_dedupNat
+#print axioms CompositionalGridSynth.dedupNat_map_length_le
+#print axioms CompositionalGridSynth.noDupNat_dedupNat
+#print axioms CompositionalGridSynth.hasNat_removeNat_other
+#print axioms CompositionalGridSynth.hasNat_removeNat_self
+#print axioms CompositionalGridSynth.noDupNat_removeNat
+#print axioms CompositionalGridSynth.length_removeNat_add_one
+#print axioms CompositionalGridSynth.noDupNat_length_le
+#print axioms CompositionalGridSynth.gridCells_map
+#print axioms CompositionalGridSynth.distinctColors_map_le
+#print axioms CompositionalGridSynth.hasNat_gridCells_iff_colorCount_pos
+#print axioms CompositionalGridSynth.distinctColors_applyD4Code
+-- DSL (18 theorems)
+#print axioms CompositionalGridSynth.D4Op.ofCode_toCode
+#print axioms CompositionalGridSynth.D4Op.toCode_ofCode
+#print axioms CompositionalGridSynth.D4Op.seq_assoc
+#print axioms CompositionalGridSynth.D4Op.seq_id_left
+#print axioms CompositionalGridSynth.D4Op.seq_id_right
+#print axioms CompositionalGridSynth.D4Op.seq_inv_left
+#print axioms CompositionalGridSynth.D4Op.seq_inv_right
+#print axioms CompositionalGridSynth.D4Op.primCount_seq_le
+#print axioms CompositionalGridSynth.D4Op.eval_id
+#print axioms CompositionalGridSynth.D4Op.eval_seq
+#print axioms CompositionalGridSynth.D4Op.eval_map_comm
+#print axioms CompositionalGridSynth.cost_eq_zero_iff
+#print axioms CompositionalGridSynth.cost_pos_iff
+#print axioms CompositionalGridSynth.stepCount_le_cost
+#print axioms CompositionalGridSynth.eval_seq_assoc
+#print axioms CompositionalGridSynth.shapeCompatible_eval
+#print axioms CompositionalGridSynth.distinctColors_eval_le
+#print axioms CompositionalGridSynth.paletteBound_eval
+-- Canonical (38 theorems)
+#print axioms CompositionalGridSynth.ColorOp.eval_toProg
+#print axioms CompositionalGridSynth.ColorOp.cost_toProg
+#print axioms CompositionalGridSynth.ColorOp.stepCount_toProg
+#print axioms CompositionalGridSynth.evalColorOps_append
+#print axioms CompositionalGridSynth.d4_comm_colorOp
+#print axioms CompositionalGridSynth.d4_comm_colorOps
+#print axioms CompositionalGridSynth.evalColorOps_insertColorOp
+#print axioms CompositionalGridSynth.length_insertColorOp_le
+#print axioms CompositionalGridSynth.evalColorOps_reduceColorOps
+#print axioms CompositionalGridSynth.length_reduceColorOps_le
+#print axioms CompositionalGridSynth.isReducedColorOps_tail
+#print axioms CompositionalGridSynth.isReducedColorOps_head_nonid
+#print axioms CompositionalGridSynth.isReducedColorOps_insertColorOp
+#print axioms CompositionalGridSynth.isReducedColorOps_reduceColorOps
+#print axioms CompositionalGridSynth.insertColorOp_of_valid
+#print axioms CompositionalGridSynth.reduceColorOps_of_isReduced
+#print axioms CompositionalGridSynth.extract_sound
+#print axioms CompositionalGridSynth.extract_primCount_le
+#print axioms CompositionalGridSynth.D4Op.length_toProgs
+#print axioms CompositionalGridSynth.evalList_append
+#print axioms CompositionalGridSynth.eval_ofPrims
+#print axioms CompositionalGridSynth.D4Op.evalList_toProgs
+#print axioms CompositionalGridSynth.evalList_map_toProg
+#print axioms CompositionalGridSynth.chainCost_mono
+#print axioms CompositionalGridSynth.chainCost_add_le
+#print axioms CompositionalGridSynth.chainCost_stepCount_le_cost
+#print axioms CompositionalGridSynth.cost_ofPrims_unit
+#print axioms CompositionalGridSynth.stepCount_ofPrims_unit
+#print axioms CompositionalGridSynth.D4Op.unit_cost_toProgs
+#print axioms CompositionalGridSynth.D4Op.unit_stepCount_toProgs
+#print axioms CompositionalGridSynth.canonicalize_sound
+#print axioms CompositionalGridSynth.canonicalize_cost_le
+#print axioms CompositionalGridSynth.canonicalize_stepCount_le
+#print axioms CompositionalGridSynth.canonicalize_idempotent
+#print axioms CompositionalGridSynth.canonicalize_rot90_four
+#print axioms CompositionalGridSynth.canonicalize_rot90_flipH
+#print axioms CompositionalGridSynth.canonicalize_recolor_self
+#print axioms CompositionalGridSynth.canonicalize_maskColor_idem
+-- Pruning (11 theorems)
+#print axioms CompositionalGridSynth.obsEquivOn_refl
+#print axioms CompositionalGridSynth.obsEquivOn_symm
+#print axioms CompositionalGridSynth.obsEquivOn_trans
+#print axioms CompositionalGridSynth.obsEquivOn_seq_congr
+#print axioms CompositionalGridSynth.obsEquiv_satisfies_iff
+#print axioms CompositionalGridSynth.obsEquiv_prune_complete
+#print axioms CompositionalGridSynth.shapeCompatible_prune_sound
+#print axioms CompositionalGridSynth.paletteBound_prune_sound
+#print axioms CompositionalGridSynth.prefix_invariant_prune_sound
+#print axioms CompositionalGridSynth.pruned_search_complete
+#print axioms CompositionalGridSynth.pruned_search_complete_fixed_point
+
+-- ============================================================================
+-- 12. LyapunovLean4 (all 93 exported theorems)
+-- ============================================================================
+-- QRat (51 theorems)
+#print axioms LyapunovLean4.QRat.den_int_pos
+#print axioms LyapunovLean4.QRat.den_int_nonneg
+#print axioms LyapunovLean4.QRat.den_int_ne_zero
+#print axioms LyapunovLean4.QRat.eqv_refl
+#print axioms LyapunovLean4.QRat.eqv_symm
+#print axioms LyapunovLean4.QRat.eqv_trans
+#print axioms LyapunovLean4.QRat.reduce_eqv
+#print axioms LyapunovLean4.QRat.eqv_zero_iff
+#print axioms LyapunovLean4.QRat.zero_le_iff
+#print axioms LyapunovLean4.QRat.zero_lt_iff
+#print axioms LyapunovLean4.QRat.lt_zero_iff
+#print axioms LyapunovLean4.QRat.add_congr
+#print axioms LyapunovLean4.QRat.neg_congr
+#print axioms LyapunovLean4.QRat.sub_congr
+#print axioms LyapunovLean4.QRat.mul_congr
+#print axioms LyapunovLean4.QRat.pow_congr
+#print axioms LyapunovLean4.QRat.add_comm_eqv
+#print axioms LyapunovLean4.QRat.add_assoc_eqv
+#print axioms LyapunovLean4.QRat.zero_add_eqv
+#print axioms LyapunovLean4.QRat.add_zero_eqv
+#print axioms LyapunovLean4.QRat.add_neg_eqv
+#print axioms LyapunovLean4.QRat.neg_zero_eqv
+#print axioms LyapunovLean4.QRat.neg_add_eqv
+#print axioms LyapunovLean4.QRat.sub_eq_add_neg_eqv
+#print axioms LyapunovLean4.QRat.mul_comm_eqv
+#print axioms LyapunovLean4.QRat.mul_assoc_eqv
+#print axioms LyapunovLean4.QRat.one_mul_eqv
+#print axioms LyapunovLean4.QRat.mul_one_eqv
+#print axioms LyapunovLean4.QRat.zero_mul_eqv
+#print axioms LyapunovLean4.QRat.mul_zero_eqv
+#print axioms LyapunovLean4.QRat.neg_mul_eqv
+#print axioms LyapunovLean4.QRat.mul_neg_eqv
+#print axioms LyapunovLean4.QRat.left_distrib_eqv
+#print axioms LyapunovLean4.QRat.right_distrib_eqv
+#print axioms LyapunovLean4.QRat.le_refl
+#print axioms LyapunovLean4.QRat.le_of_lt
+#print axioms LyapunovLean4.QRat.le_of_eqv
+#print axioms LyapunovLean4.QRat.le_trans
+#print axioms LyapunovLean4.QRat.lt_of_lt_of_le
+#print axioms LyapunovLean4.QRat.lt_of_le_of_lt
+#print axioms LyapunovLean4.QRat.le_congr
+#print axioms LyapunovLean4.QRat.lt_congr
+#print axioms LyapunovLean4.QRat.lt_zero_of_neg_pos
+#print axioms LyapunovLean4.QRat.sq_nonneg
+#print axioms LyapunovLean4.QRat.sq_pos_of_not_eqv_zero
+#print axioms LyapunovLean4.QRat.mul_nonneg
+#print axioms LyapunovLean4.QRat.mul_pos
+#print axioms LyapunovLean4.QRat.add_nonneg
+#print axioms LyapunovLean4.QRat.add_pos_of_pos_of_nonneg
+#print axioms LyapunovLean4.QRat.add_pos_of_nonneg_of_pos
+#print axioms LyapunovLean4.QRat.le_add_of_nonneg_right
+-- Poly2 (19 theorems)
+#print axioms LyapunovLean4.add_four_swap
+#print axioms LyapunovLean4.mul_left_comm_eqv
+#print axioms LyapunovLean4.evalUni_addUni
+#print axioms LyapunovLean4.evalUni_negUni
+#print axioms LyapunovLean4.evalUni_scaleUni
+#print axioms LyapunovLean4.evalUni_mulUni
+#print axioms LyapunovLean4.evalUni_of_isZeroUni
+#print axioms LyapunovLean4.evalUni_of_coeffEqvUni
+#print axioms LyapunovLean4.evalBi_addBi
+#print axioms LyapunovLean4.evalBi_negBi
+#print axioms LyapunovLean4.evalBi_scaleRowBi
+#print axioms LyapunovLean4.evalBi_mulBi
+#print axioms LyapunovLean4.evalBi_powBi
+#print axioms LyapunovLean4.evalBi_of_isZeroBi
+#print axioms LyapunovLean4.evalBi_of_coeffEqvBi
+#print axioms LyapunovLean4.PolyExpr.eval_congr
+#print axioms LyapunovLean4.PolyExpr.eval_toBiPoly
+#print axioms LyapunovLean4.PolyExpr.eval_eqv_of_coeffEqv
+#print axioms LyapunovLean4.PolyExpr.lieDeriv_add_eval
+-- SOS (10 theorems)
+#print axioms LyapunovLean4.SOSDecomp.core_nonneg
+#print axioms LyapunovLean4.SOSDecomp.core_pos_of_nonzero
+#print axioms LyapunovLean4.SOSDecomp.extra_nonneg
+#print axioms LyapunovLean4.SOSDecomp.poly_ge_core_of_valid
+#print axioms LyapunovLean4.SOSDecomp.poly_nonneg_of_valid
+#print axioms LyapunovLean4.SOSDecomp.poly_pos_of_valid
+#print axioms LyapunovLean4.lieDeriv_neg_of_valid
+#print axioms LyapunovLean4.lyapunov_certificate_sound
+#print axioms LyapunovLean4.switched_lyapunov_certificate_sound
+#print axioms LyapunovLean4.refute_lie_descent_of_witness
+-- Certificates (13 theorems)
+#print axioms LyapunovLean4.Certificates.CubicDampedOscillator.cubic_damped_oscillator_certificate_verified
+#print axioms LyapunovLean4.Certificates.CubicDampedOscillator.cubic_damped_oscillator_pos_def
+#print axioms LyapunovLean4.Certificates.CubicDampedOscillator.cubic_damped_oscillator_radially_coercive
+#print axioms LyapunovLean4.Certificates.CubicDampedOscillator.cubic_damped_oscillator_strict_lie_descent
+#print axioms LyapunovLean4.Certificates.SwitchedThermalActuator.switched_thermal_actuator_switched_certificate_verified
+#print axioms LyapunovLean4.Certificates.SwitchedThermalActuator.switched_thermal_actuator_pos_def
+#print axioms LyapunovLean4.Certificates.SwitchedThermalActuator.switched_thermal_actuator_radially_coercive
+#print axioms LyapunovLean4.Certificates.SwitchedThermalActuator.switched_thermal_actuator_strict_lie_descent_all_modes
+#print axioms LyapunovLean4.Certificates.AdversarialWedgeSystem.adversarial_wedge_system_certificate_verified
+#print axioms LyapunovLean4.Certificates.AdversarialWedgeSystem.adversarial_wedge_system_pos_def
+#print axioms LyapunovLean4.Certificates.AdversarialWedgeSystem.adversarial_wedge_system_radially_coercive
+#print axioms LyapunovLean4.Certificates.AdversarialWedgeSystem.adversarial_wedge_system_strict_lie_descent
+#print axioms LyapunovLean4.Certificates.AdversarialWedgeSystem.adversarial_wedge_system_false_candidate_refuted
+
+-- ============================================================================
+-- 13. CadPegSafety (all 110 exported theorems)
+-- ============================================================================
+-- Rational & Interval Projection Primitives (81 theorems)
+#print axioms CadPegSafety.QRat.den_int_pos
+#print axioms CadPegSafety.QRat.den_int_nonneg
+#print axioms CadPegSafety.QRat.eqv_refl
+#print axioms CadPegSafety.QRat.eqv_symm
+#print axioms CadPegSafety.QRat.eqv_trans
+#print axioms CadPegSafety.QRat.zero_le_iff
+#print axioms CadPegSafety.QRat.zero_lt_iff
+#print axioms CadPegSafety.QRat.lt_zero_iff
+#print axioms CadPegSafety.QRat.two_pos
+#print axioms CadPegSafety.QRat.two_nonneg
+#print axioms CadPegSafety.QRat.natAbs_eq_of_pos
+#print axioms CadPegSafety.QRat.le_divPos_iff
+#print axioms CadPegSafety.QRat.divPos_le_iff
+#print axioms CadPegSafety.QRat.not_lt_iff_le
+#print axioms CadPegSafety.QRat.not_le_iff_lt
+#print axioms CadPegSafety.QRat.le_refl
+#print axioms CadPegSafety.QRat.le_of_lt
+#print axioms CadPegSafety.QRat.le_of_eqv
+#print axioms CadPegSafety.QRat.le_total
+#print axioms CadPegSafety.QRat.le_trans
+#print axioms CadPegSafety.QRat.lt_of_lt_of_le
+#print axioms CadPegSafety.QRat.lt_of_le_of_lt
+#print axioms CadPegSafety.QRat.le_congr
+#print axioms CadPegSafety.QRat.lt_congr
+#print axioms CadPegSafety.QRat.add_congr
+#print axioms CadPegSafety.QRat.neg_congr
+#print axioms CadPegSafety.QRat.sub_congr
+#print axioms CadPegSafety.QRat.mul_congr
+#print axioms CadPegSafety.QRat.add_comm_eqv
+#print axioms CadPegSafety.QRat.add_assoc_eqv
+#print axioms CadPegSafety.QRat.zero_add_eqv
+#print axioms CadPegSafety.QRat.add_zero_eqv
+#print axioms CadPegSafety.QRat.add_neg_eqv
+#print axioms CadPegSafety.QRat.sub_self_eqv
+#print axioms CadPegSafety.QRat.sub_add_cancel_eqv
+#print axioms CadPegSafety.QRat.add_sub_cancel_eqv
+#print axioms CadPegSafety.QRat.mul_comm_eqv
+#print axioms CadPegSafety.QRat.mul_assoc_eqv
+#print axioms CadPegSafety.QRat.neg_mul_eqv
+#print axioms CadPegSafety.QRat.mul_neg_eqv
+#print axioms CadPegSafety.QRat.left_distrib_eqv
+#print axioms CadPegSafety.QRat.right_distrib_eqv
+#print axioms CadPegSafety.QRat.neg_neg
+#print axioms CadPegSafety.QRat.neg_le_neg_iff
+#print axioms CadPegSafety.QRat.neg_le_iff
+#print axioms CadPegSafety.QRat.le_neg_iff
+#print axioms CadPegSafety.QRat.neg_nonpos_of_nonneg
+#print axioms CadPegSafety.QRat.mul_nonneg
+#print axioms CadPegSafety.QRat.mul_pos
+#print axioms CadPegSafety.QRat.add_nonneg
+#print axioms CadPegSafety.QRat.add_pos
+#print axioms CadPegSafety.QRat.divPos_nonneg
+#print axioms CadPegSafety.QRat.add_le_add_right
+#print axioms CadPegSafety.QRat.add_le_add_left
+#print axioms CadPegSafety.QRat.add_le_add
+#print axioms CadPegSafety.QRat.sub_le_iff_le_add
+#print axioms CadPegSafety.QRat.le_sub_iff_add_le
+#print axioms CadPegSafety.QRat.mul_le_mul_of_nonneg_left
+#print axioms CadPegSafety.QRat.mul_le_mul_of_nonneg_right
+#print axioms CadPegSafety.QRat.le_of_mul_le_mul_left
+#print axioms CadPegSafety.QRat.abs_nonneg
+#print axioms CadPegSafety.QRat.le_abs_self
+#print axioms CadPegSafety.QRat.neg_le_abs_self
+#print axioms CadPegSafety.QRat.abs_le_iff
+#print axioms CadPegSafety.QRat.abs_congr
+#print axioms CadPegSafety.QRat.abs_neg_eqv
+#print axioms CadPegSafety.QRat.abs_sub_comm_eqv
+#print axioms CadPegSafety.QRat.abs_add_le
+#print axioms CadPegSafety.QRat.min_le_left
+#print axioms CadPegSafety.QRat.min_le_right
+#print axioms CadPegSafety.QRat.le_min_iff
+#print axioms CadPegSafety.QRat.le_max_left
+#print axioms CadPegSafety.QRat.le_max_right
+#print axioms CadPegSafety.QRat.max_le_iff
+#print axioms CadPegSafety.QRat.clamp_ge_lo
+#print axioms CadPegSafety.QRat.clamp_le_hi
+#print axioms CadPegSafety.QRat.clamp_id_of_mem
+#print axioms CadPegSafety.QRat.clamp_idempotent
+#print axioms CadPegSafety.QRat.clamp_monotone
+#print axioms CadPegSafety.QRat.clamp_nonexpansive
+#print axioms CadPegSafety.QRat.clamp_deviation_le_residual
+-- Whitney (1982) Two-Point Wedging & Jamming Mechanics (7 theorems)
+#print axioms CadPegSafety.PegGeometry.clearanceGap_pos
+#print axioms CadPegSafety.PegGeometry.criticalWedgeDepth_pos
+#print axioms CadPegSafety.no_self_locking_wedge_above_critical_depth
+#print axioms CadPegSafety.self_locking_wedge_witness_at_or_below_critical_depth
+#print axioms CadPegSafety.wedging_free_angle_corridor_implies_depth_above_cone
+#print axioms CadPegSafety.two_point_sliding_wrench_identity
+#print axioms CadPegSafety.whitney_no_jamming_iff_axial_overcomes_friction
+-- Residual RL Contact-Force & Jamming Safety Shield + Mutant Refutations (22 theorems)
+#print axioms CadPegSafety.ShieldSpec.depth_pos
+#print axioms CadPegSafety.ShieldSpec.twoMu_pos
+#print axioms CadPegSafety.ShieldSpec.leverArm_pos
+#print axioms CadPegSafety.ShieldSpec.jamSlope_pos
+#print axioms CadPegSafety.lateralBound_nonneg
+#print axioms CadPegSafety.lateralBound_neg_le_self
+#print axioms CadPegSafety.momentBounds_ordered
+#print axioms CadPegSafety.projectShield_axial_bounds
+#print axioms CadPegSafety.projectShield_lateral_wrist_bound
+#print axioms CadPegSafety.projectShield_coulomb_cone
+#print axioms CadPegSafety.projectShield_moment_wrist_bound
+#print axioms CadPegSafety.projectShield_whitney_no_jamming
+#print axioms CadPegSafety.projectShield_safe
+#print axioms CadPegSafety.shieldResidual_safe
+#print axioms CadPegSafety.projectShield_preserves_safe
+#print axioms CadPegSafety.projectShield_idempotent
+#print axioms CadPegSafety.shieldResidual_zero_preserves_nominal
+#print axioms CadPegSafety.projectShield_axial_nonexpansive
+#print axioms CadPegSafety.shieldResidual_axial_deviation_bound
+#print axioms CadPegSafety.shieldResidual_lateral_deviation_bound_fixed_fz
+#print axioms CadPegSafety.naiveBoxClamp_violates_safeWrench
+#print axioms CadPegSafety.decoupledConeClamp_violates_whitney_jamming
