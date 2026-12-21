@@ -176,6 +176,7 @@ def main() -> int:
         sym_map = discover_v0_mangled_symbols(static_path)
         globalize_flags = [f"--globalize-symbol={mangled}" for mangled in set(sym_map.values())]
         run_checked(["objcopy", *globalize_flags, str(static_path)])
+        run_checked(["ranlib", str(static_path)])
 
         shim_path = REPO_ROOT / "target" / "vericore_ffi_shim.c"
         shim_path.write_bytes(build_linux_shim_c(sym_map).encode("utf-8"))
