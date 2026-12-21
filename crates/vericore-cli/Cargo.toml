@@ -27,6 +27,7 @@ vericore-prob = { path = "../vericore-prob" }
 vericore-sql = { path = "../vericore-sql" }
 vericore-storage = { path = "../vericore-storage" }
 vericore-virtio = { path = "../vericore-virtio" }
+vericore-wasm = { path = "../vericore-wasm" }
 
 [lints]
 workspace = true

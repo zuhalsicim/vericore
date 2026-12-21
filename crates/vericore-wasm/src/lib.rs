@@ -301,9 +301,11 @@ pub fn invoke_command(raw_input: &str) -> String {
         "circuit" => handle_circuit(args),
         "ifc" => handle_ifc(args),
         "cps" => handle_cps(args),
+        "ldlt" => handle_ldlt_rpc(args),
+        "frechet" => handle_frechet_rpc(args),
         "pipeline" => handle_pipeline(args),
         other => Err(format!(
-            "Unknown command '{other}'. Expected self_test, crypto, gpu_alloc, virtio, prob, storage, sql, automata, circuit, ifc, cps, or pipeline."
+            "Unknown command '{other}'. Expected self_test, crypto, gpu_alloc, virtio, prob, storage, sql, automata, circuit, ifc, cps, ldlt, frechet, or pipeline."
         )),
     };
 
@@ -3220,6 +3222,148 @@ fn handle_cps(args: &[&str]) -> Result<String, String> {
         jam.margin,
         jam.no_jamming,
         json_escape(&ver_summary),
+    ))
+}
+
+fn format_qrat_ratio(q: QRat) -> String {
+    format!("{}/{}", q.num(), q.den())
+}
+
+fn format_rat_ratio(q: Rational) -> String {
+    format!("{}/{}", q.num(), q.den())
+}
+
+fn handle_ldlt_rpc(args: &[&str]) -> Result<String, String> {
+    let strict_flag = args.first().copied().unwrap_or("0").trim();
+    let require_strict_pd = match strict_flag {
+        "1" | "true" | "yes" => true,
+        "0" | "false" | "no" => false,
+        other => {
+            return Err(format!(
+                "Invalid strict_pd flag '{other}'. Expected 0 or 1."
+            ))
+        }
+    };
+    let gram_spec = args
+        .get(1)
+        .copied()
+        .ok_or_else(|| "Missing Gram matrix specification for ldlt.".to_string())?
+        .trim();
+    let gram = parse_gram_matrix(gram_spec).map_err(|e| format!("Gram matrix error: {e}"))?;
+    let dim = gram.len();
+
+    let psd_res = verify_psd_ldlt(&gram).map_err(|e| format!("LDLT error: {e}"))?;
+    let primary_res = if require_strict_pd {
+        verify_pd_ldlt(&gram).map_err(|e| format!("LDLT PD error: {e}"))?
+    } else {
+        psd_res.clone()
+    };
+
+    let is_psd = matches!(psd_res, LdltOutcome::Certified { .. });
+    match primary_res {
+        LdltOutcome::Certified {
+            lower,
+            pivots,
+            strictly_positive_definite,
+        } => {
+            let l_json = lower
+                .iter()
+                .map(|row| {
+                    let cells = row
+                        .iter()
+                        .map(|&c| format!("\"{}\"", format_qrat_ratio(c)))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!("[{cells}]")
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            let d_json = pivots
+                .iter()
+                .map(|&p| format!("\"{}\"", format_qrat_ratio(p)))
+                .collect::<Vec<_>>()
+                .join(",");
+            Ok(format!(
+                "{{\"ok\":true,\"command\":\"ldlt\",\"backend\":\"vericore_rust\",\"dimension\":{dim},\"isPsd\":true,\"isStrictPd\":{strictly_positive_definite},\"lFactor\":[{l_json}],\"dDiag\":[{d_json}],\"violationWitness\":null,\"violationQuadraticValue\":null,\"reason\":\"\"}}"
+            ))
+        }
+        LdltOutcome::Refuted {
+            pivot_index,
+            pivot_value,
+            witness,
+            quadratic_form_value,
+        } => {
+            let (l_json, d_json) = if let LdltOutcome::Certified { lower, pivots, .. } = &psd_res {
+                let lj = lower
+                    .iter()
+                    .map(|row| {
+                        let cells = row
+                            .iter()
+                            .map(|&c| format!("\"{}\"", format_qrat_ratio(c)))
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        format!("[{cells}]")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let dj = pivots
+                    .iter()
+                    .map(|&p| format!("\"{}\"", format_qrat_ratio(p)))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                (lj, dj)
+            } else {
+                let mut id_rows = Vec::with_capacity(dim);
+                let mut zero_d = Vec::with_capacity(dim);
+                for r in 0..dim {
+                    let mut cells = Vec::with_capacity(dim);
+                    for c in 0..dim {
+                        cells.push(if r == c { "\"1/1\"" } else { "\"0/1\"" });
+                    }
+                    id_rows.push(format!("[{}]", cells.join(",")));
+                    zero_d.push("\"0/1\"");
+                }
+                (id_rows.join(","), zero_d.join(","))
+            };
+            let w_json = witness
+                .iter()
+                .map(|&w| format!("\"{}\"", format_qrat_ratio(w)))
+                .collect::<Vec<_>>()
+                .join(",");
+            let q_str = format_qrat_ratio(quadratic_form_value);
+            let reason = if is_psd && require_strict_pd {
+                format!(
+                    "Singular zero Schur pivot D[{pivot_index}] = {pivot_value} fails strict positive definiteness."
+                )
+            } else {
+                format!("Refuted at Schur pivot D[{pivot_index}] = {pivot_value}.")
+            };
+            Ok(format!(
+                "{{\"ok\":true,\"command\":\"ldlt\",\"backend\":\"vericore_rust\",\"dimension\":{dim},\"isPsd\":{is_psd},\"isStrictPd\":false,\"lFactor\":[{l_json}],\"dDiag\":[{d_json}],\"violationWitness\":[{w_json}],\"violationQuadraticValue\":\"{q_str}\",\"reason\":\"{}\"}}",
+                json_escape(&reason)
+            ))
+        }
+    }
+}
+
+fn handle_frechet_rpc(args: &[&str]) -> Result<String, String> {
+    if args.len() < 4 {
+        return Err("Expected 4 rational bounds for frechet: pa_lo, pa_hi, pb_lo, pb_hi.".into());
+    }
+    let pa_lo = parse_unit_rational("pa_lo", args[0].trim())?;
+    let pa_hi = parse_unit_rational("pa_hi", args[1].trim())?;
+    let pb_lo = parse_unit_rational("pb_lo", args[2].trim())?;
+    let pb_hi = parse_unit_rational("pb_hi", args[3].trim())?;
+    let ia = ProbInterval::new(pa_lo, pa_hi).map_err(|e| format!("pa unit interval: {e}"))?;
+    let ib = ProbInterval::new(pb_lo, pb_hi).map_err(|e| format!("pb unit interval: {e}"))?;
+    let conj = frechet_conjunction(ia, ib).map_err(|e| format!("frechet_conjunction: {e}"))?;
+    let disj = frechet_disjunction(ia, ib).map_err(|e| format!("frechet_disjunction: {e}"))?;
+    Ok(format!(
+        "{{\"ok\":true,\"command\":\"frechet\",\"backend\":\"vericore_rust\",\"conjLo\":\"{}\",\"conjHi\":\"{}\",\"disjLo\":\"{}\",\"disjHi\":\"{}\"}}",
+        format_rat_ratio(conj.lo()),
+        format_rat_ratio(conj.hi()),
+        format_rat_ratio(disj.lo()),
+        format_rat_ratio(disj.hi()),
     ))
 }
 

@@ -1,7 +1,7 @@
 /*
  * include/vericore.h
  *
- * Memory-safe, pointer-free C11 and C++20 FFI header for VeriCore v1.1.0.
+ * Memory-safe, pointer-free C11 and C++20 FFI header for VeriCore v1.1.1.
  *
  * Protocol:
  *   All VeriCore Rust crates enforce `#![forbid(unsafe_code)]` with zero external
@@ -33,8 +33,8 @@
 
 #define VERICORE_VERSION_MAJOR 1
 #define VERICORE_VERSION_MINOR 1
-#define VERICORE_VERSION_PATCH 0
-#define VERICORE_VERSION_STRING "1.1.0"
+#define VERICORE_VERSION_PATCH 1
+#define VERICORE_VERSION_STRING "1.1.1"
 
 #ifdef __cplusplus
 extern "C" {

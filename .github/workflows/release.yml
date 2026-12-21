@@ -44,9 +44,12 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r\n')"
           cargo build --release --locked -p vericore-cli
+          python3 scripts/build_cdylib.py
           STAGE_DIR="release-stage/vericore-${TAG}-${HOST_TRIPLE}"
-          mkdir -p "${STAGE_DIR}" dist-release
+          mkdir -p "${STAGE_DIR}/include" dist-release
           cp target/release/vericore "${STAGE_DIR}/"
+          cp include/vericore.h "${STAGE_DIR}/include/vericore.h"
+          cp target/release/libvericore_wasm.* "${STAGE_DIR}/"
           cp LICENSE README.md "${STAGE_DIR}/"
           tar -C release-stage -czf "dist-release/vericore-${TAG}-${HOST_TRIPLE}.tar.gz" "vericore-${TAG}-${HOST_TRIPLE}"
 
@@ -68,9 +71,12 @@ jobs:
           $HostTriple = ((rustc -vV | Select-String '^host:\s*(.+)$').Matches[0].Groups[1].Value).Trim()
           cargo build --release --locked -p vericore-cli
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/build_cdylib.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $StageDir = "release-stage/vericore-$Tag-$HostTriple"
-          New-Item -ItemType Directory -Force -Path $StageDir, "dist-release" | Out-Null
-          Copy-Item "target/release/vericore.exe", "LICENSE", "README.md" -Destination $StageDir
+          New-Item -ItemType Directory -Force -Path "$StageDir/include", "dist-release" | Out-Null
+          Copy-Item "target/release/vericore.exe", "target/release/vericore_wasm.dll", "LICENSE", "README.md" -Destination $StageDir
+          Copy-Item "include/vericore.h" -Destination "$StageDir/include/vericore.h"
           Compress-Archive -Path $StageDir -DestinationPath "dist-release/vericore-$Tag-$HostTriple.zip" -Force
 
       - name: Upload matrix release bundle

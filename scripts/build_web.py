@@ -456,7 +456,7 @@ def main() -> int:
     ]
     sw_source = "\n".join(
         [
-            'const CACHE_NAME = "vericore-v1.1.0";',
+            'const CACHE_NAME = "vericore-v1.1.1";',
             f"const PRECACHE_URLS = {json.dumps(precache_urls, indent=2)};",
             "",
             'self.addEventListener("install", (event) => {',

@@ -532,6 +532,16 @@ p {
   margin-left: auto;
 }
 
+a.btn-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+a.btn-link:hover {
+  text-decoration: none;
+}
+
 .alert-box {
   background: var(--red-soft);
   border: 1px solid var(--red-border);

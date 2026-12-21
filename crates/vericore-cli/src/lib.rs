@@ -207,6 +207,9 @@ pub enum Command {
         format: CertFormat,
         output: Option<PathBuf>,
     },
+    Invoke {
+        payload: Option<String>,
+    },
     Help,
 }
 
@@ -583,8 +586,19 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
                 output,
             })
         }
+        "invoke" => {
+            if args.len() == 1 || (args.len() == 2 && args[1] == "--stdin") {
+                Ok(Command::Invoke { payload: None })
+            } else if args.len() == 2 && (args[1] == "-h" || args[1] == "--help") {
+                Ok(Command::Help)
+            } else {
+                Ok(Command::Invoke {
+                    payload: Some(args[1..].join("\n")),
+                })
+            }
+        }
         other => Err(format!(
-            "unknown subcommand '{other}' (expected demo, explain, list-domains, self-test, or certify)"
+            "unknown subcommand '{other}' (expected demo, explain, list-domains, self-test, certify, or invoke)"
         )),
     }
 }
@@ -619,6 +633,8 @@ pub fn help_text() -> &'static str {
         "      Run deterministic differential invariant checks across all 10 domain crates.\n",
         "  certify [--lean-dir <path>] [--crates-dir <path>] [--format json|markdown|sarif] [--output <file>]\n",
         "      Audit Lean and Rust sources and emit a deterministic JSON, Markdown, or SARIF 2.1.0 certificate.\n",
+        "  invoke [<command> <arg1> ...] [--stdin]\n",
+        "      Execute a machine-readable JSON RPC verification query (same protocol as vericore.h and WASM).\n",
         "  help\n",
         "      Print this quickstart and subcommand guide.\n",
         "\n",
@@ -2591,6 +2607,28 @@ pub fn execute_command(cmd: Command) -> Result<String, String> {
                 Ok(rendered)
             } else {
                 Err(rendered)
+            }
+        }
+        Command::Invoke { payload } => {
+            let raw = match payload {
+                Some(p) => p,
+                None => {
+                    use std::io::Read as _;
+                    let mut buf = String::new();
+                    std::io::stdin()
+                        .read_to_string(&mut buf)
+                        .map_err(|e| format!("failed to read invoke payload from stdin: {e}"))?;
+                    buf
+                }
+            };
+            let mut resp = vericore_wasm::invoke_command(&raw);
+            if !resp.ends_with('\n') {
+                resp.push('\n');
+            }
+            if resp.contains("\"ok\":true") {
+                Ok(resp)
+            } else {
+                Err(resp)
             }
         }
     }

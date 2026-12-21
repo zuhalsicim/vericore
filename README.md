@@ -1,9 +1,9 @@
 # VeriCore
 
-`vericore` (`v1.1.0`) is a zero-dependency verification kernel for systems, formal-methods, and C++ or Rust engineering teams. It pairs **861 exported constructive Lean 4.36.0 theorems** (`0 sorryAx`, `0 Classical.choice`, `0 Lean.ofReduceBool`, `0 Lean.trustCompiler`) with a **13-crate `#![forbid(unsafe_code)]` Rust workspace** (`0` external `crates.io` dependencies) and a pointer-free **C11/C++20 header (`include/vericore.h`)**.
+`vericore` (`v1.1.1`) is a zero-dependency verification kernel for systems, formal-methods, and C++ or Rust engineering teams. It pairs **861 exported constructive Lean 4.36.0 theorems** (`0 sorryAx`, `0 Classical.choice`, `0 Lean.ofReduceBool`, `0 Lean.trustCompiler`) with a **13-crate `#![forbid(unsafe_code)]` Rust workspace** (`0` external `crates.io` dependencies) and a pointer-free **C11/C++20 header (`include/vericore.h`)**.
 
 - **Try in 0 seconds (live WebAssembly kernel):** [https://zuhalsicimkaradavut.com/vericore/](https://zuhalsicimkaradavut.com/vericore/) · [Hugging Face Space](https://huggingface.co/spaces/ZuhalSicim/vericore)
-- **Download single-file CLI binaries & `.wasm`:** [GitHub Releases (`v1.1.0`)](https://github.com/zuhalsicim/vericore/releases) (Windows, Linux, macOS, WebAssembly, no Rust or Lean install required)
+- **Download single-file CLI binaries & `.wasm`:** [GitHub Releases (`v1.1.1`)](https://github.com/zuhalsicim/vericore/releases) (Windows, Linux, macOS, WebAssembly, no Rust or Lean install required)
 - **Drop into Rust, C/C++20, or Lean CI:** `cargo add` (`0` transitive crates), `#include "vericore.h"`, or `vericore certify --lean-dir . --format sarif`
 
 ## Why use VeriCore over ad-hoc assertions
@@ -62,7 +62,7 @@ Add the single umbrella crate in `Cargo.toml`:
 
 ```toml
 [dependencies]
-vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.1.0" }
+vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.1.1" }
 ```
 
 ```rust
