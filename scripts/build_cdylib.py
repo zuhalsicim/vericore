@@ -100,12 +100,113 @@ def verify_ctypes_cdylib(cdylib_path: pathlib.Path) -> None:
     print(f"[build_cdylib] Verified ctypes C11/C++20 FFI on {cdylib_path.name}: {raw_json}", flush=True)
 
 
+def build_linux_shim_c(sym_map: dict[str, str]) -> str:
+    m = sym_map
+    return f"""#include <stdint.h>
+
+extern void {m["vericore_wasm_reset_input"]}(void);
+extern void {m["vericore_wasm_push_input_byte"]}(uint8_t byte);
+extern uint32_t {m["vericore_wasm_invoke"]}(void);
+extern uint8_t {m["vericore_wasm_read_output_byte"]}(uint32_t idx);
+extern void {m["vericore_ffi_reset_input"]}(void);
+extern void {m["vericore_ffi_push_input_byte"]}(uint8_t byte);
+extern uint32_t {m["vericore_ffi_invoke"]}(void);
+extern uint8_t {m["vericore_ffi_read_output_byte"]}(uint32_t idx);
+extern uint8_t {m["vericore_ffi_ct_is_all_zero_u64"]}(uint64_t val);
+extern int16_t {m["vericore_ffi_barrett_reduce"]}(int16_t x);
+extern uint8_t {m["vericore_ffi_mmio_contains_access"]}(uint64_t base_offset, uint64_t size, uint8_t writable, uint64_t offset, uint32_t access_len, uint8_t is_write);
+extern uint8_t {m["vericore_ffi_sql_not_in_rewrite_sound"]}(uint8_t subquery_not_null, uint8_t same_int_affinity);
+extern int32_t {m["vericore_ffi_whitney_no_jamming_i64"]}(int64_t mu_num, int64_t mu_den, int64_t f1, int64_t f2, int64_t m_over_r_num, int64_t m_over_r_den, int64_t fz_num, int64_t fz_den);
+
+#define VC_EXPORT __attribute__((visibility("default")))
+
+VC_EXPORT void vericore_wasm_reset_input(void) {{ {m["vericore_wasm_reset_input"]}(); }}
+VC_EXPORT void vericore_wasm_push_input_byte(uint8_t byte) {{ {m["vericore_wasm_push_input_byte"]}(byte); }}
+VC_EXPORT uint32_t vericore_wasm_invoke(void) {{ return {m["vericore_wasm_invoke"]}(); }}
+VC_EXPORT uint8_t vericore_wasm_read_output_byte(uint32_t idx) {{ return {m["vericore_wasm_read_output_byte"]}(idx); }}
+VC_EXPORT void vericore_ffi_reset_input(void) {{ {m["vericore_ffi_reset_input"]}(); }}
+VC_EXPORT void vericore_ffi_push_input_byte(uint8_t byte) {{ {m["vericore_ffi_push_input_byte"]}(byte); }}
+VC_EXPORT uint32_t vericore_ffi_invoke(void) {{ return {m["vericore_ffi_invoke"]}(); }}
+VC_EXPORT uint8_t vericore_ffi_read_output_byte(uint32_t idx) {{ return {m["vericore_ffi_read_output_byte"]}(idx); }}
+VC_EXPORT uint8_t vericore_ffi_ct_is_all_zero_u64(uint64_t val) {{ return {m["vericore_ffi_ct_is_all_zero_u64"]}(val); }}
+VC_EXPORT int16_t vericore_ffi_barrett_reduce(int16_t x) {{ return {m["vericore_ffi_barrett_reduce"]}(x); }}
+VC_EXPORT uint8_t vericore_ffi_mmio_contains_access(uint64_t base_offset, uint64_t size, uint8_t writable, uint64_t offset, uint32_t access_len, uint8_t is_write) {{
+    return {m["vericore_ffi_mmio_contains_access"]}(base_offset, size, writable, offset, access_len, is_write);
+}}
+VC_EXPORT uint8_t vericore_ffi_sql_not_in_rewrite_sound(uint8_t subquery_not_null, uint8_t same_int_affinity) {{
+    return {m["vericore_ffi_sql_not_in_rewrite_sound"]}(subquery_not_null, same_int_affinity);
+}}
+VC_EXPORT int32_t vericore_ffi_whitney_no_jamming_i64(int64_t mu_num, int64_t mu_den, int64_t f1, int64_t f2, int64_t m_over_r_num, int64_t m_over_r_den, int64_t fz_num, int64_t fz_den) {{
+    return {m["vericore_ffi_whitney_no_jamming_i64"]}(mu_num, mu_den, f1, f2, m_over_r_num, m_over_r_den, fz_num, fz_den);
+}}
+"""
+
+
 def main() -> int:
-    # Pass 1: build default ["cdylib", "rlib"] with v0 mangling + lto=off to inspect exact mangled names
+    release_dir = REPO_ROOT / "target" / "release"
+    cdylib_path = release_dir / shared_lib_filename()
+    if cdylib_path.exists():
+        cdylib_path.unlink()
+
+    if sys.platform not in ("win32", "darwin"):
+        # On Linux ELF, rustc passes its own --version-script with `local: *;` on cdylib targets.
+        # Building a PIC staticlib, globalizing the 13 v0 FFI roots with objcopy, and linking a
+        # 20-line C11 forwarding shim produces a clean libvericore_wasm.so with zero unsafe Rust.
+        run_checked(
+            [
+                "cargo",
+                "rustc",
+                "--release",
+                "-p",
+                "vericore-wasm",
+                "--crate-type",
+                "staticlib",
+                "--",
+                "-C",
+                "symbol-mangling-version=v0",
+                "-C",
+                "lto=off",
+                "-C",
+                "relocation-model=pic",
+            ]
+        )
+        static_path = release_dir / "libvericore_wasm.a"
+        if not static_path.is_file():
+            raise SystemExit(f"Expected Linux staticlib missing at {static_path}")
+        sym_map = discover_v0_mangled_symbols(static_path)
+        globalize_flags = [f"--globalize-symbol={mangled}" for mangled in set(sym_map.values())]
+        run_checked(["objcopy", *globalize_flags, str(static_path)])
+
+        shim_path = REPO_ROOT / "target" / "vericore_ffi_shim.c"
+        shim_path.write_bytes(build_linux_shim_c(sym_map).encode("utf-8"))
+        ver_path = REPO_ROOT / "target" / "vericore_ffi.map"
+        ver_lines = ["{ global:"] + [f"  {c_name};" for c_name in sym_map] + ["local: *; };"]
+        ver_path.write_bytes(("\n".join(ver_lines) + "\n").encode("utf-8"))
+        run_checked(
+            [
+                "cc",
+                "-shared",
+                "-fPIC",
+                "-O2",
+                "-o",
+                str(cdylib_path),
+                str(shim_path),
+                str(static_path),
+                f"-Wl,--version-script={ver_path}",
+                "-lpthread",
+                "-ldl",
+                "-lm",
+            ]
+        )
+        if not cdylib_path.is_file():
+            raise SystemExit(f"Expected shared library missing at {cdylib_path}")
+        verify_ctypes_cdylib(cdylib_path)
+        return 0
+
+    # Pass 1 (Windows & macOS): build default ["cdylib", "rlib"] with v0 mangling + lto=off
     base_rustc_flags = ["-C", "symbol-mangling-version=v0", "-C", "lto=off"]
     run_checked(["cargo", "rustc", "--release", "-p", "vericore-wasm", "--lib", "--", *base_rustc_flags])
 
-    release_dir = REPO_ROOT / "target" / "release"
     rlib_path = release_dir / "libvericore_wasm.rlib"
     if not rlib_path.is_file():
         candidates = sorted(
@@ -128,7 +229,7 @@ def main() -> int:
             lines.append(f"  {c_name}={mangled}")
         def_path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
         link_args.extend(["-C", f"link-arg=/DEF:{def_path}"])
-    elif sys.platform == "darwin":
+    else:
         for c_name, mangled in sym_map.items():
             link_args.extend(
                 [
@@ -138,15 +239,7 @@ def main() -> int:
                     f"link-arg=-Wl,-exported_symbol,_{c_name}",
                 ]
             )
-    else:
-        dyn_path = REPO_ROOT / "target" / "vericore_ffi.dyn"
-        dyn_lines = ["{"] + [f"  {c_name};" for c_name in sym_map] + ["};"]
-        dyn_path.write_bytes(("\n".join(dyn_lines) + "\n").encode("utf-8"))
-        for c_name, mangled in sym_map.items():
-            link_args.extend(["-C", f"link-arg=-Wl,--defsym,{c_name}={mangled}"])
-        link_args.extend(["-C", f"link-arg=-Wl,--dynamic-list={dyn_path}"])
 
-    cdylib_path = release_dir / shared_lib_filename()
     if cdylib_path.exists():
         cdylib_path.unlink()
 
