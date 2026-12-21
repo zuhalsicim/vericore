@@ -1,3 +1,6 @@
+-- Copyright 2026 Zuhal Karadavut
+-- SPDX-License-Identifier: Apache-2.0
+
 /-
   Formal State-Machine Audit of `oxidecomputer/steno`
   (SagaLog replay, unwinding monotonicity, and DAG recovery parent validation)

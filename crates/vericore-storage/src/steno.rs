@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Oxide `steno` distributed saga node event-log replay, monotonic unwinding invariants,
 //! and DAG parent/child recovery validation mirroring `StenoAudit`.
 

@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-artifacts:
@@ -28,11 +28,11 @@ jobs:
             archive_ext: zip
             include_wasm: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
 
@@ -50,7 +50,7 @@ jobs:
           cp target/release/vericore "${STAGE_DIR}/"
           cp include/vericore.h "${STAGE_DIR}/include/vericore.h"
           cp target/release/libvericore_wasm.* "${STAGE_DIR}/"
-          cp LICENSE README.md "${STAGE_DIR}/"
+          cp LICENSE NOTICE README.md "${STAGE_DIR}/"
           tar -C release-stage -czf "dist-release/vericore-${TAG}-${HOST_TRIPLE}.tar.gz" "vericore-${TAG}-${HOST_TRIPLE}"
 
       - name: Build WebAssembly kernel and SARIF 2.1.0 certificate
@@ -75,12 +75,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $StageDir = "release-stage/vericore-$Tag-$HostTriple"
           New-Item -ItemType Directory -Force -Path "$StageDir/include", "dist-release" | Out-Null
-          Copy-Item "target/release/vericore.exe", "target/release/vericore_wasm.dll", "LICENSE", "README.md" -Destination $StageDir
+          Copy-Item "target/release/vericore.exe", "target/release/vericore_wasm.dll", "LICENSE", "NOTICE", "README.md" -Destination $StageDir
           Copy-Item "include/vericore.h" -Destination "$StageDir/include/vericore.h"
           Compress-Archive -Path $StageDir -DestinationPath "dist-release/vericore-$Tag-$HostTriple.zip" -Force
 
       - name: Upload matrix release bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.os }}
           path: dist-release/*
@@ -92,9 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download all release bundles
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: collected
           merge-multiple: true
@@ -106,6 +108,11 @@ jobs:
           cd collected
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Attest SLSA build provenance for release artifacts
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: "collected/*"
 
       - name: Create GitHub Release and attach assets
         env:

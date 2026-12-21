@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 #![forbid(unsafe_code)]
 
 //! Constructive SQL Kleene three-valued logic (`TRUE`, `FALSE`, `UNKNOWN`),

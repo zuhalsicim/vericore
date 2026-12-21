@@ -1,6 +1,10 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Composable modular probability constraint network specification.
 
-use crate::rational::{Interval, Rational};
+use crate::bounds::Interval;
+use crate::rational::Rational;
 
 /// Identifier of an event variable in a modular probabilistic network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

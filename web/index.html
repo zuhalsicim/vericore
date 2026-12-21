@@ -78,7 +78,7 @@
           href="https://github.com/zuhalsicim/vericore/releases"
           target="_blank"
           rel="noopener noreferrer"
-        >Release v1.1.0 (Binaries &amp; WASM)</a>
+        >Release v1.2.0 (Binaries &amp; WASM)</a>
         <a
           class="link-pill"
           href="./vericore-certificate.sarif"
@@ -260,7 +260,7 @@
           </div>
           <button id="btn-copy-vstack" type="button" class="btn">Copy snippet</button>
         </div>
-        <pre id="vstack-code" class="code-panel">vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.1.0" }
+        <pre id="vstack-code" class="code-panel">vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.2.0" }
 
 use vericore::virtio::CheckedMmioRegion; // 32 Lean 4.36.0 theorems, zero u64::MAX wraparound
 assert!(!CheckedMmioRegion::new(0x1000, 256, false).unwrap().contains_access(u64::MAX - 3, 8, false));</pre>
@@ -286,6 +286,6 @@ assert!(!CheckedMmioRegion::new(0x1000, 256, false).unwrap().contains_access(u64
       </footer>
     </main>
 
-    <script src="./app.js" defer></script>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

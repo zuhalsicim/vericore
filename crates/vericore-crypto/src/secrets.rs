@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Portable constant-time masks, selection, conditional swap, and zero-slice checks
 //! mirroring `celabshq/libcrux` (`crates/utils/secrets/src/int.rs`, PR #1716) and
 //! `LibcruxVerify.Secrets`.

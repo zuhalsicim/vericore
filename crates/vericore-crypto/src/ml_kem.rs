@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Portable ML-KEM (`q = 3329`) Barrett and Montgomery modular reduction primitives
 //! mirroring `celabshq/libcrux` (`libcrux-ml-kem/src/vector/portable/arithmetic.rs`)
 //! and `LibcruxVerify.MlKemArithmetic`.

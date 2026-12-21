@@ -1,3 +1,6 @@
+-- Copyright 2026 Zuhal Karadavut
+-- SPDX-License-Identifier: Apache-2.0
+
 /-!
 # Finite 2D Discrete Grids and Dihedral Isometries
 

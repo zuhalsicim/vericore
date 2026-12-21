@@ -1,7 +1,10 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 /*
  * include/vericore.h
  *
- * Memory-safe, pointer-free C11 and C++20 FFI header for VeriCore v1.1.1.
+ * Memory-safe, pointer-free C11 and C++20 FFI header for VeriCore v1.2.0.
  *
  * Protocol:
  *   All VeriCore Rust crates enforce `#![forbid(unsafe_code)]` with zero external
@@ -13,16 +16,15 @@
  *   2. Push a UTF-8 newline-delimited command (`"command\narg1\narg2..."`) one byte at a
  *      time via `vericore_ffi_push_input_byte(byte)`.
  *      Supported commands: `self_test`, `crypto`, `gpu_alloc`, `virtio`, `prob`,
- *      `storage`, `sql`, `automata`, `circuit`, `ifc`, `cps`, `pipeline`.
+ *      `storage`, `sql`, `automata`, `circuit`, `ifc`, `cps`, `ldlt`, `frechet`, `pipeline`.
  *   3. Call `vericore_ffi_invoke()`, which executes the verified Rust engine and returns
  *      the UTF-8 JSON response length in bytes (`uint32_t`).
  *   4. Read each UTF-8 output byte `0 .. len - 1` via `vericore_ffi_read_output_byte(idx)`.
  *
  * Note on symbol exports under `#![forbid(unsafe_code)]`:
- *   WebAssembly builds (`scripts/build_web.py`) normalize Rust v0 mangled exports directly
- *   into the exact C symbol names declared below. Native embedders linking `vericore_wasm`
- *   (`.dll`, `.so`, `.dylib`, or static `rlib`) can bind these symbols through a linker
- *   export map / `.def` alias table or call `vericore_wasm::invoke_command` directly.
+ *   WebAssembly builds (`scripts/build_web.py`) and native shared library builds
+ *   (`scripts/build_cdylib.py`) normalize Rust v0 mangled exports directly into the exact
+ *   C symbol names declared below across `.wasm`, `.dll`, `.so`, and `.dylib`.
  */
 
 #ifndef VERICORE_H
@@ -32,9 +34,9 @@
 #include <stdint.h>
 
 #define VERICORE_VERSION_MAJOR 1
-#define VERICORE_VERSION_MINOR 1
-#define VERICORE_VERSION_PATCH 1
-#define VERICORE_VERSION_STRING "1.1.1"
+#define VERICORE_VERSION_MINOR 2
+#define VERICORE_VERSION_PATCH 0
+#define VERICORE_VERSION_STRING "1.2.0"
 
 #ifdef __cplusplus
 extern "C" {

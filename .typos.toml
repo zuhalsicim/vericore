@@ -1,0 +1,25 @@
+[files]
+extend-exclude = [
+    ".git/**",
+    "target/**",
+    "lean/.lake/**",
+    "web/dist/**",
+]
+
+[default.extend-words]
+alo = "alo"
+anc = "anc"
+ba = "ba"
+fo = "fo"
+hax = "hax"
+hge = "hge"
+ket = "ket"
+mis = "mis"
+nd = "nd"
+ot = "ot"
+pn = "pn"
+rat = "rat"
+sur = "sur"
+te = "te"
+tha = "tha"
+thm = "thm"

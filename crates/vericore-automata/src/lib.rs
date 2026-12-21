@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 #![forbid(unsafe_code)]
 
 //! 64-cells-per-`u64` SWAR elementary cellular automata, time-reversible second-order
@@ -6,6 +9,10 @@
 //! SHA-256 (`Finitum`).
 
 pub mod elementary;
+pub mod grid;
+pub mod hpp;
+mod hpp_swar;
+mod light_cone;
 pub mod reversible;
 pub mod sha256;
 pub mod synth;

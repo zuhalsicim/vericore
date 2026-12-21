@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Finitary statistical mechanics: coarse-grained Boltzmann/Shannon entropy,
 //! constructive Loschmidt reversal experiments, and Landauer erasure energy bounds.
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Pure Rust FIPS 180-4 SHA-256 digest for deterministic verification certificates.
 
 use std::fmt::Write as _;

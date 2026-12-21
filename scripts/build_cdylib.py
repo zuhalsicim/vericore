@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 Zuhal Karadavut
+# SPDX-License-Identifier: Apache-2.0
+
 """Zero-unsafe native C11/C++20 shared library builder for `vericore-wasm`.
 
 Preserves `#![forbid(unsafe_code)]` across all 13 Rust crates (`0` `unsafe` tokens).

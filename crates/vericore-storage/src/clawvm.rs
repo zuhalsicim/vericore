@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! ClawVM 3-phase transactional writeback state machine and Phase-2 dirty-block selector
 //! mirroring `ClawVMVerify.Writeback` and `ClawVMVerify.Selector`.
 

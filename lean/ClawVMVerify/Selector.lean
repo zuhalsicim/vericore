@@ -1,3 +1,6 @@
+-- Copyright 2026 Zuhal Karadavut
+-- SPDX-License-Identifier: Apache-2.0
+
 /-
   ClawVM Phase-2 Representation Selector Formalization (Lean 4.36.0, constructive core).
   Models clawvm_runtime/selector.py:196-237, proving:

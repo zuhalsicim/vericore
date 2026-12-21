@@ -1,3 +1,6 @@
+// Copyright 2026 Zuhal Karadavut
+// SPDX-License-Identifier: Apache-2.0
+
 //! Plain-English domain explanations pairing real-world system failures, constructive
 //! Lean 4.36.0 theorems, and minimal 5-line safe Rust snippets (`vericore explain`).
 

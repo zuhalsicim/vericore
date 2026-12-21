@@ -1,3 +1,6 @@
+-- Copyright 2026 Zuhal Karadavut
+-- SPDX-License-Identifier: Apache-2.0
+
 /-
   SqlRewriteGuard.lean
   Machine-checked constructive proofs in Lean 4 (zero sorry, zero Classical.choice) for:

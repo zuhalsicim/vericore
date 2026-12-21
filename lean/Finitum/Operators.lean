@@ -1,3 +1,6 @@
+-- Copyright 2026 Zuhal Karadavut
+-- SPDX-License-Identifier: Apache-2.0
+
 /-!
 # Reversible Operator Algebra and Verified Gate-Circuit Optimization
 

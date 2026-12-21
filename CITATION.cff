@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+title: "VeriCore: Zero-Dependency Constructive Lean 4 and Safe Rust Verification Kernel"
+message: "If you use VeriCore in research or production software, please cite it using the metadata below."
+type: software
+authors:
+  - family-names: Karadavut
+    given-names: Zuhal
+    orcid: "https://orcid.org/0009-0008-0228-3282"
+    website: "https://zuhalsicimkaradavut.com"
+repository-code: "https://github.com/zuhalsicim/vericore"
+url: "https://zuhalsicimkaradavut.com/vericore/"
+version: "1.2.0"
+date-released: "2026-12-21"
+license: Apache-2.0
+keywords:
+  - formal-verification
+  - lean4
+  - rust
+  - zero-dependencies
+  - webassembly
+  - systems-verification
+  - control-theory
+  - information-flow-control

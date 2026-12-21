@@ -11,6 +11,29 @@ permissions:
   contents: read
 
 jobs:
+  hygiene-and-governance:
+    name: SPDX, Typos, Zizmor & Cargo-Deny Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Enforce 2-line Apache-2.0 SPDX headers and LF line endings
+        run: python3 scripts/check_spdx.py
+
+      - name: Check repository spelling with typos
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+
+      - name: Install uv for workflow security auditing
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+
+      - name: Audit GitHub Actions workflows with zizmor
+        run: uvx zizmor .github/workflows
+
+      - name: Audit zero-dependency Cargo workspace and Apache-2.0 license with cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+
   lean-proofs:
     name: Lean 4.36.0 Constructive Proofs & Axiom Gate
     runs-on: ubuntu-latest
@@ -18,7 +41,7 @@ jobs:
       run:
         working-directory: lean
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -62,17 +85,17 @@ jobs:
           fi
           CHECKED_COUNT="$(printf '%s\n' "${AXIOMS_OUT}" | grep -Ec "depends on axioms:|does not depend on any axioms" || true)"
           echo "Verified ${CHECKED_COUNT} exported theorems with 0 sorryAx and 0 Classical.choice."
-          test "${CHECKED_COUNT}" -ge 860
+          test "${CHECKED_COUNT}" -ge 861
 
   rust-workspace:
-    name: Rust Zero-Dependency Workspace & SARIF 2.1.0 Certificate
+    name: Rust Workspace, FFI Examples, Benchmarks & SARIF 2.1.0
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
 
@@ -82,11 +105,14 @@ jobs:
       - name: Run Clippy across workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run workspace unit and differential tests
+      - name: Run workspace unit, integration, and differential tests
         run: cargo test --workspace
 
-      - name: Run single-dependency quickstart example
-        run: cargo run -p vericore --example quickstart
+      - name: Build zero-unsafe C11/C++20 shared library
+        run: python3 scripts/build_cdylib.py
+
+      - name: Run Rust, Python ctypes, C11, C++20 examples and benchmark smoke suite
+        run: python3 scripts/test_examples.py --require-c-compilers
 
       - name: Run live side-by-side CLI demos and domain guide
         run: |
@@ -98,7 +124,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo run -p vericore-cli -- certify --lean-dir lean --format sarif --output /tmp/vericore.sarif
+          cargo run -p vericore-cli -- certify --lean-dir lean --crates-dir crates --format sarif --output /tmp/vericore.sarif
           python3 - <<'PY'
           import json
           with open("/tmp/vericore.sarif", "r", encoding="utf-8") as fh:
@@ -111,6 +137,7 @@ jobs:
           assert props["rustUnsafeTokenCount"] == 0, "unexpected unsafe token count"
           assert props["leanSorryTokenCount"] == 0, "unexpected sorry token count"
           assert props["leanExploitTokenCount"] == 0, "unexpected Lean exploit token count"
+          assert props["leanAxiomTokenCount"] == 0, "unexpected Lean user axiom token count"
           assert props["domainsVerified"] == 10, "expected all 10 domains verified"
           print("Validated SARIF 2.1.0 certificate:", props["certificateMerkleSha256"])
           PY
@@ -119,11 +146,11 @@ jobs:
     name: WebAssembly Browser Studio Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
 
@@ -137,6 +164,9 @@ jobs:
           test -f web/dist/vericore-certificate.sarif
           test -f web/dist/theorems.json
           test -f web/dist/index.html
+          test -f web/dist/js/wasm_client.js
+          test -f web/dist/js/playground.js
+          test -f web/dist/css/tokens.css
 
       - name: Smoke-test compiled WASM kernel in Node.js
         shell: bash
@@ -168,14 +198,14 @@ jobs:
 
       - name: Upload GitHub Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: web/dist
 
   deploy-pages:
     name: Deploy WebAssembly Studio to GitHub Pages
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lean-proofs, rust-workspace, web-playground]
+    needs: [hygiene-and-governance, lean-proofs, rust-workspace, web-playground]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -189,14 +219,14 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
 
   dependency-review:
     name: Dependency Review
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/dependency-review-action@v5
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5

@@ -1,0 +1,86 @@
+/* Copyright 2026 Zuhal Karadavut */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+:root {
+  color-scheme: light;
+  --bg: #faf8f5;
+  --card: #ffffff;
+  --subtle: #f3f1ec;
+  --ink: #18181b;
+  --muted: #52525b;
+  --border: #e4e4e7;
+  --teal: #0f766e;
+  --teal-hover: #0d665f;
+  --teal-soft: #f0fdfa;
+  --teal-border: #99f6e4;
+  --primary-ink: #ffffff;
+  --red: #c83e2b;
+  --red-soft: #fef2f2;
+  --red-border: #fecaca;
+  --amber: #b45309;
+  --amber-soft: #fffbeb;
+  --amber-border: #fde68a;
+  --code-bg: #f2efe9;
+  --ca-off: #e2dfd8;
+  --serif: Georgia, "Source Serif 4", Cambria, serif;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1114;
+    --card: #15181e;
+    --subtle: #1c2028;
+    --ink: #e8e6e1;
+    --muted: #a1a6b0;
+    --border: #2a2e35;
+    --teal: #5eead4;
+    --teal-hover: #2dd4bf;
+    --teal-soft: #112422;
+    --teal-border: #1f544d;
+    --primary-ink: #0f1114;
+    --red: #ff8a75;
+    --red-soft: #261615;
+    --red-border: #5c2924;
+    --amber: #f0b35c;
+    --amber-soft: #251d11;
+    --amber-border: #59411b;
+    --code-bg: #1e222b;
+    --ca-off: #252a34;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1114;
+  --card: #15181e;
+  --subtle: #1c2028;
+  --ink: #e8e6e1;
+  --muted: #a1a6b0;
+  --border: #2a2e35;
+  --teal: #5eead4;
+  --teal-hover: #2dd4bf;
+  --teal-soft: #112422;
+  --teal-border: #1f544d;
+  --primary-ink: #0f1114;
+  --red: #ff8a75;
+  --red-soft: #261615;
+  --red-border: #5c2924;
+  --amber: #f0b35c;
+  --amber-soft: #251d11;
+  --amber-border: #59411b;
+  --code-bg: #1e222b;
+  --ca-off: #252a34;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --grid-dot: rgba(232, 230, 225, 0.065);
+  }
+}
+
+:root[data-theme="dark"] {
+  --grid-dot: rgba(232, 230, 225, 0.065);
+}

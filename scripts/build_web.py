@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 Zuhal Karadavut
+# SPDX-License-Identifier: Apache-2.0
+
 """Static zero-dependency build pipeline for the VeriCore WebAssembly interactive page.
 
 Steps:
@@ -7,7 +10,8 @@ Steps:
 2. Generate and validate `web/dist/vericore-certificate.sarif` via `vericore-cli`.
 3. Extract all 933 Lean 4.36.0 theorems (861 exported public + 72 private helpers)
    across the 13 constructive proof libraries into `web/dist/theorems.json`.
-4. Copy `web/index.html`, `web/styles.css`, `web/app.js`, and `.nojekyll` into `web/dist/`.
+4. Copy `web/index.html`, `web/styles.css`, `web/app.js`, `web/css/*.css`, `web/js/*.js`,
+   PWA icons, and `.nojekyll` into `web/dist/`.
 """
 
 from __future__ import annotations
@@ -379,6 +383,8 @@ def main() -> int:
         raise SystemExit(f"Expected 0 sorry tokens, got {props.get('leanSorryTokenCount')}")
     if props.get("leanExploitTokenCount") != 0:
         raise SystemExit(f"Expected 0 exploit tokens, got {props.get('leanExploitTokenCount')}")
+    if props.get("leanAxiomTokenCount", 0) != 0:
+        raise SystemExit(f"Expected 0 user axiom tokens, got {props.get('leanAxiomTokenCount')}")
     if props.get("domainsVerified") != 10:
         raise SystemExit(f"Expected 10 verified domains, got {props.get('domainsVerified')}")
 
@@ -403,15 +409,30 @@ def main() -> int:
         flush=True,
     )
 
-    # 4. Copy static frontend assets, PWA icons, manifest, and offline service worker
-    for asset_name in ("index.html", "styles.css", "app.js"):
-        src_asset = WEB_SRC_DIR / asset_name
+    # 4. Copy static frontend assets, modular ES/CSS subdirectories, PWA icons, manifest, and service worker
+    static_assets = (
+        "index.html",
+        "styles.css",
+        "app.js",
+        "css/tokens.css",
+        "css/layout.css",
+        "css/components.css",
+        "js/wasm_client.js",
+        "js/catalog.js",
+        "js/playground.js",
+        "js/renderers.js",
+        "js/cross_suite.js",
+    )
+    for asset_rel in static_assets:
+        src_asset = WEB_SRC_DIR / asset_rel
         if not src_asset.is_file():
             raise SystemExit(f"Missing web asset: {src_asset}")
         content = src_asset.read_text(encoding="utf-8")
         if "\u2014" in content or "\u2013" in content:
             raise SystemExit(f"Forbidden em-dash or en-dash found in {src_asset}")
-        write_lf_text(WEB_DIST_DIR / asset_name, content)
+        dest_asset = WEB_DIST_DIR / asset_rel
+        dest_asset.parent.mkdir(parents=True, exist_ok=True)
+        write_lf_text(dest_asset, content)
 
     icons_dir = WEB_SRC_DIR / "icons"
     for icon_name in ("icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"):
@@ -444,7 +465,15 @@ def main() -> int:
         "./",
         "./index.html",
         "./styles.css",
+        "./css/tokens.css",
+        "./css/layout.css",
+        "./css/components.css",
         "./app.js",
+        "./js/wasm_client.js",
+        "./js/catalog.js",
+        "./js/playground.js",
+        "./js/renderers.js",
+        "./js/cross_suite.js",
         "./vericore_wasm.wasm",
         "./theorems.json",
         "./vericore-certificate.sarif",
@@ -456,7 +485,10 @@ def main() -> int:
     ]
     sw_source = "\n".join(
         [
-            'const CACHE_NAME = "vericore-v1.1.1";',
+            "// Copyright 2026 Zuhal Karadavut",
+            "// SPDX-License-Identifier: Apache-2.0",
+            "",
+            'const CACHE_NAME = "vericore-v1.2.0";',
             f"const PRECACHE_URLS = {json.dumps(precache_urls, indent=2)};",
             "",
             'self.addEventListener("install", (event) => {',

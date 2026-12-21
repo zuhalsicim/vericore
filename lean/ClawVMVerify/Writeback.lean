@@ -1,3 +1,6 @@
+-- Copyright 2026 Zuhal Karadavut
+-- SPDX-License-Identifier: Apache-2.0
+
 /-
   ClawVM Writeback Protocol Formalization (Lean 4.36.0, constructive core).
   Models the 3-phase lifecycle-aware writeback protocol of mpi-dsg/clawvm
