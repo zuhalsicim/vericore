@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -149,10 +150,11 @@ def main() -> int:
         cdylib_path.unlink()
 
     if sys.platform not in ("win32", "darwin"):
-        # On Linux ELF, rustc passes its own --version-script with `local: *;` on cdylib targets.
-        # Building a PIC staticlib, globalizing the 13 v0 FFI roots with objcopy, and linking a
-        # 20-line C11 forwarding shim produces a clean libvericore_wasm.so with zero unsafe Rust.
-        run_checked(
+        # Disable workspace ThinLTO bitcode across all dependencies so GNU ld links pure native ELF objects
+        linux_env = dict(os.environ)
+        linux_env["CARGO_PROFILE_RELEASE_LTO"] = "false"
+        linux_env["CARGO_PROFILE_RELEASE_EMBED_BITCODE"] = "false"
+        proc = subprocess.run(
             [
                 "cargo",
                 "rustc",
@@ -165,11 +167,14 @@ def main() -> int:
                 "-C",
                 "symbol-mangling-version=v0",
                 "-C",
-                "lto=off",
-                "-C",
                 "relocation-model=pic",
-            ]
+            ],
+            cwd=REPO_ROOT,
+            env=linux_env,
+            check=False,
         )
+        if proc.returncode != 0:
+            raise SystemExit(f"Linux staticlib build failed ({proc.returncode})")
         static_path = release_dir / "libvericore_wasm.a"
         if not static_path.is_file():
             raise SystemExit(f"Expected Linux staticlib missing at {static_path}")
