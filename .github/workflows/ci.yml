@@ -26,7 +26,9 @@ jobs:
         uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
 
       - name: Install uv for workflow security auditing
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
 
       - name: Audit GitHub Actions workflows with zizmor
         run: uvx zizmor .github/workflows
