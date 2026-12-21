@@ -17,17 +17,17 @@ name = "vericore"
 path = "src/main.rs"
 
 [dependencies]
-vericore-automata = { path = "../vericore-automata" }
-vericore-circuit = { path = "../vericore-circuit" }
-vericore-cps = { path = "../vericore-cps" }
-vericore-crypto = { path = "../vericore-crypto" }
-vericore-gpu-alloc = { path = "../vericore-gpu-alloc" }
-vericore-ifc = { path = "../vericore-ifc" }
-vericore-prob = { path = "../vericore-prob" }
-vericore-sql = { path = "../vericore-sql" }
-vericore-storage = { path = "../vericore-storage" }
-vericore-virtio = { path = "../vericore-virtio" }
-vericore-wasm = { path = "../vericore-wasm" }
+vericore-automata = { version = "1.2.0", path = "../vericore-automata" }
+vericore-circuit = { version = "1.2.0", path = "../vericore-circuit" }
+vericore-cps = { version = "1.2.0", path = "../vericore-cps" }
+vericore-crypto = { version = "1.2.0", path = "../vericore-crypto" }
+vericore-gpu-alloc = { version = "1.2.0", path = "../vericore-gpu-alloc" }
+vericore-ifc = { version = "1.2.0", path = "../vericore-ifc" }
+vericore-prob = { version = "1.2.0", path = "../vericore-prob" }
+vericore-sql = { version = "1.2.0", path = "../vericore-sql" }
+vericore-storage = { version = "1.2.0", path = "../vericore-storage" }
+vericore-virtio = { version = "1.2.0", path = "../vericore-virtio" }
+vericore-wasm = { version = "1.2.0", path = "../vericore-wasm" }
 
 [lints]
 workspace = true

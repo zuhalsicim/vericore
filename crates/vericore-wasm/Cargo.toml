@@ -12,7 +12,7 @@ homepage.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-vericore = { path = "../vericore" }
+vericore = { version = "1.2.0", path = "../vericore" }
 
 [lints]
 workspace = true
