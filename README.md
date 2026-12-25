@@ -9,6 +9,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-1B6B73.svg" alt="License: Apache-2.0"></a>
 </p>
 
+<p align="center">
+  <a href="https://zuhalsicimkaradavut.com/vericore/"><img src="docs/vericore-hero.png" alt="VeriCore: 861 constructive Lean 4.36.0 theorems, 13 zero-unsafe zero-dependency Rust crates, C11/WASM ABI, and SARIF 2.1.0 certifier" width="100%"></a>
+</p>
+
 `vericore` (`v1.2.0`) is a zero-dependency verification kernel for systems, formal-methods, robotics, and security engineering teams. It pairs **861 exported constructive Lean 4.36.0 theorems** (`0 sorryAx`, `0 Classical.choice`, `0 Lean.ofReduceBool`, `0 Lean.trustCompiler`) with a **13-crate `#![forbid(unsafe_code)]` Rust workspace** (`0` external `crates.io` packages in `Cargo.lock`) and a pointer-free **C11/C++20 shared-library ABI (`include/vericore.h`)**.
 
 - **Try in 0 seconds (live WebAssembly studio):** [https://zuhalsicimkaradavut.com/vericore/](https://zuhalsicimkaradavut.com/vericore/) · [Hugging Face Space](https://huggingface.co/spaces/ZuhalSicim/vericore)
