@@ -6,7 +6,7 @@
 - **Download SLSA-attested CLI binaries, shared libraries, and `.wasm`:** [GitHub Releases (`v1.2.0`)](https://github.com/zuhalsicim/vericore/releases) (Linux `.so`, macOS `.dylib`, Windows `.dll`, CLI, and WebAssembly; no Rust or Lean install required)
 - **Zero supply-chain footprint:** `Cargo.lock` contains zero third-party crates, every Rust module compiles under `#![forbid(unsafe_code)]`, and all release artifacts ship under `Apache-2.0` (`LICENSE` and `NOTICE`).
 
-## Where Teams Use VeriCore
+## What It Is For
 
 1. **VMM/virtio and Vulkan memory bounds without external crate bloat:** Vendor `vericore-virtio` and `vericore-gpu-alloc` directly into hypervisors, device models, or graphics engines to block cyclic split-virtqueue descriptor chains, `offset + len` `u64::MAX` DMA/MMIO wraparound (`usbvfiod#381`), and linear/optimal `bufferImageGranularity` page aliasing without pulling transitive dependencies into audited builds.
 2. **CI gate blocking Lean 4 proof bypasses with GitHub SARIF 2.1.0:** Run `vericore certify` in CI to strip Lean comments and string literals before scanning for `sorry` (`VC002`), kernel-bypass tokens (`VC003`: `@[extern]`, `@[implemented_by]`, `@[csimp]`, `native_decide`, `Lean.ofReduceBool`, `Lean.trustCompiler`, `Classical.choice`), user `axiom` declarations (`VC004`), and Rust `unsafe` tokens (`VC001`), emitting a deterministic SARIF 2.1.0 report with a SHA-256 Merkle digest.
