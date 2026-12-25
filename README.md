@@ -1,5 +1,14 @@
 # VeriCore
 
+<p>
+  <a href="https://github.com/zuhalsicim/vericore/releases/latest"><img src="https://img.shields.io/github/v/release/zuhalsicim/vericore" alt="Latest Release"></a>
+  <a href="https://zuhalsicimkaradavut.com/vericore/"><img src="https://img.shields.io/badge/Live%20Demo-vericore-1d4ed8" alt="Live Demo"></a>
+  <a href="https://github.com/zuhalsicim/vericore/actions/workflows/ci.yml"><img src="https://github.com/zuhalsicim/vericore/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="lean/lean-toolchain"><img src="https://img.shields.io/badge/Lean-4.36.0-1B6B73.svg" alt="Lean 4.36.0"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-forbid(unsafe__code)-000000.svg?logo=rust" alt="Safe Rust"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-1B6B73.svg" alt="License: Apache-2.0"></a>
+</p>
+
 `vericore` (`v1.2.0`) is a zero-dependency verification kernel for systems, formal-methods, robotics, and security engineering teams. It pairs **861 exported constructive Lean 4.36.0 theorems** (`0 sorryAx`, `0 Classical.choice`, `0 Lean.ofReduceBool`, `0 Lean.trustCompiler`) with a **13-crate `#![forbid(unsafe_code)]` Rust workspace** (`0` external `crates.io` packages in `Cargo.lock`) and a pointer-free **C11/C++20 shared-library ABI (`include/vericore.h`)**.
 
 - **Try in 0 seconds (live WebAssembly studio):** [https://zuhalsicimkaradavut.com/vericore/](https://zuhalsicimkaradavut.com/vericore/) · [Hugging Face Space](https://huggingface.co/spaces/ZuhalSicim/vericore)
