@@ -99,7 +99,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-llvm-cov
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -107,8 +112,15 @@ jobs:
       - name: Run Clippy across workspace
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run workspace unit, integration, and differential tests
-        run: cargo test --workspace
+      - name: Run workspace unit, integration, and differential tests with coverage
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+
+      - name: Upload coverage report to Codecov
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: lcov.info
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Build zero-unsafe C11/C++20 shared library
         run: python3 scripts/build_cdylib.py
