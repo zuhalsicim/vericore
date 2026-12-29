@@ -9,6 +9,7 @@
   <a href="lean/lean-toolchain"><img src="https://img.shields.io/badge/Lean-4.36.0-1B6B73.svg" alt="Lean 4.36.0"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-forbid(unsafe__code)-000000.svg?logo=rust" alt="Safe Rust"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-1B6B73.svg" alt="License: Apache-2.0"></a>
+  <a href="https://codespaces.new/zuhalsicim/vericore"><img src="https://img.shields.io/badge/Open_in-GitHub_Codespaces-black?logo=github" alt="Open in GitHub Codespaces"></a>
 </p>
 
 <p align="center">
@@ -166,3 +167,15 @@ If this project helped catch a silent bug or inspired a check in your workflow, 
 ## License
 
 Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## Multi-Architecture Bare-Metal Verification
+
+Verified on 2026-12-29 across bare-metal GCC Compile Farm hardware (including two independent big-endian architectures: IBM `s390x` and POWER10 `ppc64`) with `cargo test --workspace` and strict C11 header compilation (`gcc -std=c11 -Wall -Wextra include/vericore.h`):
+
+| Host | Architecture | Endianness | Toolchain | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| `cfarm192` | `s390x` (IBM Z) | Big-endian | `rustc 1.93.1` / Ubuntu 26.04 | 85 passed, 0 failed + C11 header PASS |
+| `cfarm121` | `ppc64` (POWER10) | Big-endian | `rustc 1.99.1` / Debian forky | 85 passed, 0 failed + C11 header PASS |
+| `cfarm103` | `aarch64` (Apple M1) | Little-endian | `rustc 1.97.1` / Asahi Debian | 85 passed, 0 failed + C11 header PASS |
+| `cfarm95` | `riscv64` (RVV 1.0) | Little-endian | `gcc 14.2.0` / Debian 13.8 | C11 header PASS |
+| `cfarm29` | `ppc64le` (POWER9) | Little-endian | `gcc 14.2.0` / Debian 13.8 | C11 header PASS |
