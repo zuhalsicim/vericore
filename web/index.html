@@ -9,12 +9,56 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="VeriCore" />
-    <title>Ten Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly | Zuhal Karadavut</title>
-    <meta
-      name="description"
-      content="Interactive browser note running VeriCore's safe Rust WebAssembly kernel across ten systems bugs, paired with 861 constructive Lean 4.36.0 theorems."
-    />
+    <title>VeriCore | Lean 4 proofs and Rust checks | Zuhal Karadavut</title>
+    <meta name="description" content="Explore ten systems bugs, compare the results with Rust checks running in WebAssembly and follow the Lean 4 proofs in VeriCore by Zuhal Karadavut." />
     <meta name="author" content="Zuhal Karadavut" />
+    <link rel="canonical" href="https://zuhalsicimkaradavut.com/vericore/" />
+    <link rel="author" href="https://zuhalsicimkaradavut.com/" />
+    <link rel="describedby" type="text/plain" href="https://zuhalsicimkaradavut.com/llms.txt" title="Portfolio summary" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="VeriCore | Lean 4 proofs and Rust checks | Zuhal Karadavut" />
+    <meta property="og:url" content="https://zuhalsicimkaradavut.com/vericore/" />
+    <meta property="og:description" content="Explore ten systems bugs, compare the results with Rust checks running in WebAssembly and follow the Lean 4 proofs in VeriCore by Zuhal Karadavut." />
+    <meta property="og:image" content="https://zuhalsicimkaradavut.com/og/vericore.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="VeriCore by Zuhal Karadavut. Ten systems bugs with Lean 4 proofs." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image:alt" content="VeriCore by Zuhal Karadavut. Ten systems bugs with Lean 4 proofs." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "@id": "https://zuhalsicimkaradavut.com/vericore/#page",
+        "url": "https://zuhalsicimkaradavut.com/vericore/",
+        "name": "VeriCore | Lean 4 proofs and Rust checks | Zuhal Karadavut",
+        "description": "Explore ten systems bugs, compare the results with Rust checks running in WebAssembly and follow the Lean 4 proofs in VeriCore by Zuhal Karadavut.",
+        "inLanguage": "en",
+        "image": "https://zuhalsicimkaradavut.com/og/vericore.png",
+        "author": {
+          "@type": "Person",
+          "@id": "https://zuhalsicimkaradavut.com/#person",
+          "name": "Zuhal Karadavut",
+          "url": "https://zuhalsicimkaradavut.com/"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://zuhalsicimkaradavut.com/#website",
+          "url": "https://zuhalsicimkaradavut.com/",
+          "name": "Zuhal Karadavut"
+        },
+        "about": {
+          "@type": "SoftwareSourceCode",
+          "name": "VeriCore",
+          "codeRepository": "https://github.com/zuhalsicim/vericore",
+          "programmingLanguage": [
+            "Lean 4",
+            "Rust"
+          ]
+        }
+      }
+    </script>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -42,22 +86,18 @@
           <button id="install-pwa" type="button" class="theme-btn" hidden>
             Install offline app
           </button>
-          <button id="theme-toggle" type="button" class="theme-btn" aria-label="Toggle color theme">
+          <button id="theme-toggle" type="button" class="theme-btn">
             Dark theme
           </button>
         </div>
       </nav>
 
       <div class="eyebrow">Interactive Note · Lean 4.36.0 &amp; Safe Rust (WebAssembly)</div>
-      <h1>Ten Systems Bugs, Their Lean 4 Proofs, and the Rust Checks in WebAssembly</h1>
+      <h1>Ten systems bugs, from counterexample to proof</h1>
       <p class="lede">
-        Systems code can pass ordinary tests while leaking secret length through an early return,
-        placing linear buffers and tiled textures on the same GPU granularity page, looping forever
-        on a cyclic virtqueue descriptor, laundering secret taint across a returning subagent,
-        accepting a floating-point Lyapunov matrix with a negative pivot, or losing rows when a SQL
-        rewrite meets <code>NULL</code>. Every check on this page runs directly in your browser
-        through the Rust workspace compiled to WebAssembly (zero <code>unsafe</code> blocks, zero
-        external crates), paired with 861 constructive Lean 4.36.0 theorems.
+        What happens when a SQL rewrite meets <code>NULL</code>? I built VeriCore so you can run
+        a small counterexample, compare the output with a Rust check and read the matching Lean
+        4 proof. The ten examples run in your browser through WebAssembly.
       </p>
 
       <div class="link-strip">
@@ -90,9 +130,17 @@
           target="_blank"
           rel="noopener noreferrer"
         >All Projects</a>
+        <a class="link-pill" href="https://zuhalsicimkaradavut.com/cv/">Zuhal’s CV</a>
       </div>
 
-      <h2>1. Test each bug against its checked kernel</h2>
+      <noscript>
+        <p>
+          The interactive checks and theorem search need JavaScript. You can still read the
+          <a href="https://github.com/zuhalsicim/vericore#readme">proof examples on GitHub</a>
+          or download the certificate above.
+        </p>
+      </noscript>
+      <h2 class="interactive-title">1. Test each bug against its checked kernel</h2>
       <div class="panel">
         <div id="domain-tabs" class="tab-row" role="tablist" aria-label="Systems domains"></div>
 
@@ -165,11 +213,11 @@
 
         <details class="raw-drawer">
           <summary>Raw JSON from WebAssembly</summary>
-          <pre id="raw-wasm-json">{}</pre>
+          <pre id="raw-wasm-json" tabindex="0">{}</pre>
         </details>
       </div>
 
-      <h2>2. Run all 363,113 checks in your browser</h2>
+      <h2 class="interactive-title">2. Run all 363,113 checks in your browser</h2>
       <div class="panel">
         <p class="panel-note">
           Execute the deterministic differential and exhaustive checks for all ten Rust domain
@@ -184,7 +232,7 @@
           </span>
         </div>
 
-        <div id="suite-table-wrap" class="table-wrap hidden">
+        <div id="suite-table-wrap" tabindex="0" class="table-wrap hidden">
           <table class="data-table">
             <thead>
               <tr>
@@ -197,13 +245,13 @@
             </thead>
             <tbody id="suite-tbody"></tbody>
             <tfoot>
-              <tr id="suite-tfoot-row"></tr>
+              <tr id="suite-tfoot-row"><td colspan="5">Waiting for results</td></tr>
             </tfoot>
           </table>
         </div>
       </div>
 
-      <h2>3. Browse the 861 constructive Lean 4.36.0 theorems</h2>
+      <h2 class="interactive-title">3. Browse the 861 constructive Lean 4.36.0 theorems</h2>
       <div class="panel">
         <div class="search-bar">
           <input
@@ -222,7 +270,7 @@
 
         <div id="library-filters" class="filter-row" role="group" aria-label="Filter by Lean 4 library"></div>
 
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0">
           <table class="data-table theorem-table">
             <thead>
               <tr>
@@ -243,7 +291,7 @@
         </div>
       </div>
 
-      <h2>4. Integrate into your stack (3-line drop-in)</h2>
+      <h2><span class="step-number">4. </span>Integrate into your stack (3-line drop-in)</h2>
       <p>
         Use VeriCore directly from Rust (zero external crates), C11 / C++20
         (<code>include/vericore.h</code>), Lean 4 continuous integration (SARIF 2.1.0 kernel-bypass
@@ -252,15 +300,15 @@
       </p>
       <div class="stack-card">
         <div class="stack-head">
-          <div class="stack-tabs" role="tablist" aria-label="Target integration stack">
-            <button type="button" class="stack-tab active" data-vstack="rust">Rust (0 external crates)</button>
-            <button type="button" class="stack-tab" data-vstack="cpp">C11 / C++20 (vericore.h)</button>
-            <button type="button" class="stack-tab" data-vstack="lean">Lean 4 &amp; Autoformalization CI</button>
-            <button type="button" class="stack-tab" data-vstack="physdeck">Closed Loop with Invaria &amp; PhysDeck</button>
+          <div class="stack-tabs" role="group" aria-label="Target integration stack">
+            <button type="button" class="stack-tab active" aria-pressed="true" data-vstack="rust">Rust (0 external crates)</button>
+            <button type="button" class="stack-tab" aria-pressed="false" data-vstack="cpp">C11 / C++20 (vericore.h)</button>
+            <button type="button" class="stack-tab" aria-pressed="false" data-vstack="lean">Lean 4 &amp; Autoformalization CI</button>
+            <button type="button" class="stack-tab" aria-pressed="false" data-vstack="physdeck">Closed Loop with Invaria &amp; PhysDeck</button>
           </div>
           <button id="btn-copy-vstack" type="button" class="btn">Copy snippet</button>
         </div>
-        <pre id="vstack-code" class="code-panel">vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.2.0" }
+        <pre id="vstack-code" tabindex="0" class="code-panel">vericore = { git = "https://github.com/zuhalsicim/vericore", tag = "v1.2.0" }
 
 use vericore::virtio::CheckedMmioRegion; // 32 Lean 4.36.0 theorems, zero u64::MAX wraparound
 assert!(!CheckedMmioRegion::new(0x1000, 256, false).unwrap().contains_access(u64::MAX - 3, 8, false));</pre>

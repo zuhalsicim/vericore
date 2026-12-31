@@ -4,3 +4,13 @@
 @import url("./css/tokens.css");
 @import url("./css/layout.css");
 @import url("./css/components.css");
+
+@media (scripting: none) {
+  .top-nav-actions,
+  .step-number,
+  .interactive-title,
+  .interactive-title + .panel,
+  .stack-head {
+    display: none;
+  }
+}

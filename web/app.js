@@ -79,7 +79,6 @@ function effectiveTheme() {
 function syncThemeButton() {
   const isDark = effectiveTheme() === "dark";
   els.themeToggle.textContent = isDark ? "Light theme" : "Dark theme";
-  els.themeToggle.setAttribute("aria-pressed", String(isDark));
 }
 
 function initTheme() {
@@ -297,7 +296,10 @@ function initStackIntegrationTabs() {
       const key = btn.getAttribute("data-vstack") || "rust";
       if (STACK_SNIPPETS[key]) {
         codeEl.textContent = STACK_SNIPPETS[key];
-        tabs.forEach((b) => b.classList.toggle("active", b === btn));
+        tabs.forEach((b) => {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
       }
     });
   });

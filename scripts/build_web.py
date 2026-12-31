@@ -318,6 +318,26 @@ def write_lf_text(dest: pathlib.Path, content: str) -> None:
     dest.write_bytes(normalized.encode("utf-8"))
 
 
+def check_public_page(html: str) -> None:
+    """Keep the published URL and the visible author consistent with the metadata."""
+    url = "https://zuhalsicimkaradavut.com/vericore/"
+    required = (
+        f'rel="canonical" href="{url}"',
+        f'property="og:url" content="{url}"',
+        'href="https://zuhalsicimkaradavut.com/cv/"',
+    )
+    if html.count("<h1>") != 1 or any(tag not in html for tag in required):
+        raise SystemExit("Missing or inconsistent VeriCore landing page links")
+    if "<noscript>" not in html or '<pre id="vstack-code" tabindex="0"' not in html:
+        raise SystemExit("Missing fallback text or keyboard access to the code example")
+    schema = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+    if not schema:
+        raise SystemExit("Missing VeriCore page metadata")
+    page = json.loads(schema.group(1))
+    if page.get("url") != url or page.get("author", {}).get("name") != "Zuhal Karadavut":
+        raise SystemExit("Unexpected VeriCore page URL or author")
+
+
 def main() -> int:
     WEB_DIST_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -430,6 +450,8 @@ def main() -> int:
         content = src_asset.read_text(encoding="utf-8")
         if "\u2014" in content or "\u2013" in content:
             raise SystemExit(f"Forbidden em-dash or en-dash found in {src_asset}")
+        if asset_rel == "index.html":
+            check_public_page(content)
         dest_asset = WEB_DIST_DIR / asset_rel
         dest_asset.parent.mkdir(parents=True, exist_ok=True)
         write_lf_text(dest_asset, content)
